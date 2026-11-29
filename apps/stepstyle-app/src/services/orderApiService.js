@@ -130,7 +130,7 @@ export const getOrderDetails = async (orderId) => {
 };
 
 export const getOrderPaymentStatus = async (orderId) => {
-  const response = await orderApiClient.get(`/orders/${orderId}/payment-status`);
+  const response = await orderApiClient.get(`/payments/${orderId}/status`);
   return response.data;
 };
 
@@ -145,17 +145,17 @@ export const confirmOrderReceived = async (orderId) => {
 };
 
 export const createMomoPayment = async (orderId) => {
-  const response = await orderApiClient.post(`/orders/${orderId}/momo`);
+  const response = await orderApiClient.post(`/payments/${orderId}/momo`);
   return response.data;
 };
 
 export const createVnpayPayment = async (orderId) => {
-  const response = await orderApiClient.post(`/orders/${orderId}/vnpay`);
+  const response = await orderApiClient.post(`/payments/${orderId}/vnpay`);
   return response.data;
 };
 
 export const updatePaymentStatus = async (orderId, status, transId = null) => {
-  const response = await orderApiClient.put(`/orders/${orderId}/payment`, {
+  const response = await orderApiClient.put(`/admin/orders/${orderId}/payment`, {
     trang_thai_thanh_toan: status,
     ma_giao_dich_thanh_cong: transId,
   });

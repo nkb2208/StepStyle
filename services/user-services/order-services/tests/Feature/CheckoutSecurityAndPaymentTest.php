@@ -318,23 +318,23 @@ class CheckoutSecurityAndPaymentTest extends TestCase
         // Customer 3 cannot view, cancel, or pay Customer 4's order
         $this->withToken('token-c3')->getJson('/api/orders/user/4')->assertStatus(403);
         $this->withToken('token-c3')->getJson("/api/orders/{$orderId}")->assertStatus(403);
-        $this->withToken('token-c3')->getJson("/api/orders/{$orderId}/payment-status")->assertStatus(403);
+        $this->withToken('token-c3')->getJson("/api/payments/{$orderId}/status")->assertStatus(403);
         $this->withToken('token-c3')->putJson("/api/orders/{$orderId}/cancel")->assertStatus(403);
-        $this->withToken('token-c3')->postJson("/api/orders/{$orderId}/momo")->assertStatus(403);
-        $this->withToken('token-c3')->postJson("/api/orders/{$orderId}/vnpay")->assertStatus(403);
+        $this->withToken('token-c3')->postJson("/api/payments/{$orderId}/momo")->assertStatus(403);
+        $this->withToken('token-c3')->postJson("/api/payments/{$orderId}/vnpay")->assertStatus(403);
 
         // Customer 3 cannot call admin endpoints
-        $this->withToken('token-c3')->getJson('/api/orders')->assertStatus(403);
-        $this->withToken('token-c3')->putJson("/api/orders/{$orderId}/status", [
+        $this->withToken('token-c3')->getJson('/api/admin/orders')->assertStatus(403);
+        $this->withToken('token-c3')->putJson("/api/admin/orders/{$orderId}/status", [
             'trang_thai_don_hang' => 'PROCESSING',
         ])->assertStatus(403);
-        $this->withToken('token-c3')->putJson("/api/orders/{$orderId}/payment", [
+        $this->withToken('token-c3')->putJson("/api/admin/orders/{$orderId}/payment", [
             'trang_thai_thanh_toan' => 'SUCCESS',
         ])->assertStatus(403);
 
         // Admin CAN call admin endpoints
-        $this->withToken('token-admin')->getJson('/api/orders')->assertStatus(200);
-        $this->withToken('token-admin')->putJson("/api/orders/{$orderId}/status", [
+        $this->withToken('token-admin')->getJson('/api/admin/orders')->assertStatus(200);
+        $this->withToken('token-admin')->putJson("/api/admin/orders/{$orderId}/status", [
             'trang_thai_don_hang' => 'PROCESSING',
         ])->assertStatus(200);
     }
@@ -520,7 +520,7 @@ class CheckoutSecurityAndPaymentTest extends TestCase
 
         // 5. Frontend queries authoritative backend payment status
         $this->withToken('token-c3')
-            ->getJson("/api/orders/{$orderId}/payment-status")
+            ->getJson("/api/payments/{$orderId}/status")
             ->assertStatus(200)
             ->assertJsonPath('data.trang_thai_thanh_toan', 'SUCCESS')
             ->assertJsonPath('data.ma_giao_dich', 'MOMO_TX_REAL');
@@ -545,7 +545,7 @@ class CheckoutSecurityAndPaymentTest extends TestCase
 
         // Verify payment_vnpay URL points ReturnUrl to Backend callback
         $payInit = $this->withToken('token-c3')
-            ->postJson("/api/orders/{$orderId}/vnpay")
+            ->postJson("/api/payments/{$orderId}/vnpay")
             ->assertStatus(200);
         $this->assertStringContainsString(urlencode('/api/payments/vnpay/callback'), $payInit->json('payUrl'));
 
