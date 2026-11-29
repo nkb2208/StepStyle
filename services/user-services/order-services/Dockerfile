@@ -17,8 +17,9 @@ RUN composer install --no-interaction --no-scripts --no-autoloader
 COPY . .
 
 RUN composer dump-autoload --optimize \
-    && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
-    && chmod -R 775 storage bootstrap/cache
+    && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs storage/api-docs bootstrap/cache \
+    && chmod -R 775 storage bootstrap/cache \
+    && php artisan l5-swagger:generate
 
 EXPOSE 8000
 

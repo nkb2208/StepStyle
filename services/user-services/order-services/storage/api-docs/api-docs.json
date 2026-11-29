@@ -1,0 +1,1335 @@
+{
+    "openapi": "3.0.0",
+    "info": {
+        "title": "StepStyle Order & Payment Service API",
+        "description": "Tài liệu OpenAPI cho dịch vụ Giỏ hàng, Đặt hàng, Thanh toán (MoMo / VNPay) và Quản trị đơn hàng của StepStyle. Nhấn nút **Authorize** ở góc trên bên phải và dán JWT Access Token (lấy từ Auth Service `/api/auth/login`) để chạy thử trực tiếp các API cần đăng nhập.",
+        "version": "1.0.0"
+    },
+    "servers": [
+        {
+            "url": "http://localhost:8000",
+            "description": "Docker / Localhost (8000)"
+        },
+        {
+            "url": "http://127.0.0.1:8000",
+            "description": "Local Artisan Serve (127.0.0.1:8000)"
+        }
+    ],
+    "paths": {
+        "/api/cart/me": {
+            "get": {
+                "tags": [
+                    "Cart"
+                ],
+                "summary": "Lấy giỏ hàng của người dùng đang đăng nhập",
+                "operationId": "84366c6658404c110eb1cc81d55461d8",
+                "responses": {
+                    "200": {
+                        "description": "Thông tin giỏ hàng và danh sách sản phẩm"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập hoặc token không hợp lệ"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/cart/{userID}": {
+            "get": {
+                "tags": [
+                    "Cart"
+                ],
+                "summary": "Lấy giỏ hàng theo mã người dùng",
+                "operationId": "8234383d7d4bef2b2b45df820d55c11c",
+                "parameters": [
+                    {
+                        "name": "userID",
+                        "in": "path",
+                        "description": "Mã người dùng trong MySQL",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Thông tin giỏ hàng"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không có quyền truy cập giỏ hàng người khác"
+                    },
+                    "422": {
+                        "description": "Mã người dùng không hợp lệ"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/cart/add": {
+            "post": {
+                "tags": [
+                    "Cart"
+                ],
+                "summary": "Thêm sản phẩm vào giỏ hàng",
+                "operationId": "83a9dff90ac32f40f96936e26a137a66",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "ma_bien_the",
+                                    "so_luong"
+                                ],
+                                "properties": {
+                                    "ma_nguoi_dung": {
+                                        "description": "Tùy chọn; nếu bỏ trống backend tự lấy theo token",
+                                        "type": "integer",
+                                        "example": 1,
+                                        "nullable": true
+                                    },
+                                    "ma_bien_the": {
+                                        "type": "integer",
+                                        "example": 1
+                                    },
+                                    "so_luong": {
+                                        "type": "integer",
+                                        "example": 1,
+                                        "minimum": 1
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Thêm vào giỏ hàng thành công"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không có quyền sở hữu"
+                    },
+                    "404": {
+                        "description": "Biến thể sản phẩm không tồn tại"
+                    },
+                    "409": {
+                        "description": "Số lượng vượt quá tồn kho hiện có"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/cart/update": {
+            "put": {
+                "tags": [
+                    "Cart"
+                ],
+                "summary": "Cập nhật số lượng / phân loại sản phẩm trong giỏ hàng",
+                "operationId": "428871be4a426efbe236c0d2714233b2",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "ma_bien_the",
+                                    "so_luong"
+                                ],
+                                "properties": {
+                                    "ma_nguoi_dung": {
+                                        "type": "integer",
+                                        "example": 1,
+                                        "nullable": true
+                                    },
+                                    "ma_bien_the": {
+                                        "type": "integer",
+                                        "example": 1
+                                    },
+                                    "so_luong": {
+                                        "type": "integer",
+                                        "example": 2,
+                                        "minimum": 1
+                                    },
+                                    "kich_co": {
+                                        "type": "string",
+                                        "example": "41",
+                                        "nullable": true
+                                    },
+                                    "mau_sac": {
+                                        "type": "string",
+                                        "example": "Trắng",
+                                        "nullable": true
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Cập nhật thành công"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không có quyền sở hữu"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy giỏ hàng hoặc sản phẩm"
+                    },
+                    "409": {
+                        "description": "Số lượng vượt quá tồn kho"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/cart/remove": {
+            "delete": {
+                "tags": [
+                    "Cart"
+                ],
+                "summary": "Xóa sản phẩm khỏi giỏ hàng",
+                "operationId": "20cf3f2356649028dcbba4eb6f4136eb",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "ma_bien_the"
+                                ],
+                                "properties": {
+                                    "ma_nguoi_dung": {
+                                        "type": "integer",
+                                        "example": 1,
+                                        "nullable": true
+                                    },
+                                    "ma_bien_the": {
+                                        "type": "integer",
+                                        "example": 1
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Xóa sản phẩm thành công"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không có quyền sở hữu"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy giỏ hàng hoặc sản phẩm"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/checkout": {
+            "post": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Đặt hàng (Backend tự tính giá, phí vận chuyển, ưu đãi VIP & mã giảm giá)",
+                "operationId": "7f58951dd7b6528668a1f66d2585a360",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "ten_nguoi_nhan",
+                                    "so_dien_thoai_nhan",
+                                    "dia_chi_giao_hang",
+                                    "ma_phuong_thuc",
+                                    "items"
+                                ],
+                                "properties": {
+                                    "ma_nguoi_dung": {
+                                        "description": "Tùy chọn; nếu bỏ trống backend lấy theo token",
+                                        "type": "integer",
+                                        "example": 1,
+                                        "nullable": true
+                                    },
+                                    "ten_nguoi_nhan": {
+                                        "type": "string",
+                                        "example": "Nguyễn Văn A"
+                                    },
+                                    "so_dien_thoai_nhan": {
+                                        "type": "string",
+                                        "example": "0901234567"
+                                    },
+                                    "dia_chi_giao_hang": {
+                                        "type": "string",
+                                        "example": "123 Nguyễn Huệ, Q.1, TP.HCM"
+                                    },
+                                    "ma_phuong_thuc": {
+                                        "description": "1=COD, 2=VietQR, 3=MoMo, 4=VNPay",
+                                        "type": "integer",
+                                        "example": 1
+                                    },
+                                    "code_giam_gia": {
+                                        "type": "string",
+                                        "example": null,
+                                        "nullable": true
+                                    },
+                                    "ghi_chu": {
+                                        "type": "string",
+                                        "example": "Giao giờ hành chính",
+                                        "nullable": true
+                                    },
+                                    "items": {
+                                        "type": "array",
+                                        "items": {
+                                            "required": [
+                                                "ma_bien_the",
+                                                "so_luong"
+                                            ],
+                                            "properties": {
+                                                "ma_bien_the": {
+                                                    "type": "integer",
+                                                    "example": 1
+                                                },
+                                                "so_luong": {
+                                                    "type": "integer",
+                                                    "example": 1,
+                                                    "minimum": 1
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Đặt hàng thành công"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không có quyền đặt hàng thay người khác"
+                    },
+                    "409": {
+                        "description": "Không đủ tồn kho hoặc voucher hết lượt"
+                    },
+                    "422": {
+                        "description": "Dữ liệu đầu vào hoặc voucher không hợp lệ"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/me": {
+            "get": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Lấy danh sách đơn hàng của người dùng đang đăng nhập",
+                "operationId": "b8befad588db7f03e5996c00ee9bbd07",
+                "responses": {
+                    "200": {
+                        "description": "Danh sách đơn hàng kèm items (có ma_san_pham, hinh_anh) và payment"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/user/{userId}": {
+            "get": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Lấy danh sách đơn hàng theo mã người dùng",
+                "operationId": "710ce114c7636488a325c993114366e3",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Danh sách đơn hàng của người dùng"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không có quyền xem đơn của người khác"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/{orderId}": {
+            "get": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Lấy chi tiết một đơn hàng",
+                "operationId": "572faf71710edcf9a7b6253369631573",
+                "parameters": [
+                    {
+                        "name": "orderId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 2001
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Chi tiết đơn hàng"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không có quyền xem đơn này"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy đơn hàng"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/{orderId}/cancel": {
+            "put": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Hủy đơn hàng (chỉ đơn PENDING, hoàn tồn kho & voucher nguyên tử)",
+                "operationId": "82e4224fa694e2cf60556a5b11532be7",
+                "parameters": [
+                    {
+                        "name": "orderId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 1001
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Hủy đơn hàng thành công"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không phải chủ đơn"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy đơn hàng"
+                    },
+                    "409": {
+                        "description": "Đơn hàng đã hủy trước đó hoặc không ở trạng thái PENDING"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/{orderId}/confirm-received": {
+            "put": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Khách hàng xác nhận đã nhận hàng (SHIPPED -> DELIVERED)",
+                "operationId": "5284f95e891fa853740b3ccf8bbd4c82",
+                "parameters": [
+                    {
+                        "name": "orderId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 2003
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Chuyển đơn sang DELIVERED và cập nhật thanh toán SUCCESS"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không phải chủ đơn"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy đơn hàng"
+                    },
+                    "409": {
+                        "description": "Đơn không ở trạng thái SHIPPED hoặc đã DELIVERED trước đó"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/payments/{orderId}/status": {
+            "get": {
+                "tags": [
+                    "Payments"
+                ],
+                "summary": "Truy vấn trạng thái thanh toán thực tế từ backend cho đơn hàng",
+                "operationId": "430bcb265cd4dc46475692bd68828978",
+                "parameters": [
+                    {
+                        "name": "orderId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 2001
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Trạng thái thanh toán và mã giao dịch cổng"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không phải chủ đơn"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy đơn hàng"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/payments/{orderId}/momo": {
+            "post": {
+                "tags": [
+                    "Payments"
+                ],
+                "summary": "Khởi tạo đường dẫn thanh toán MoMo cho đơn hàng",
+                "operationId": "9dfdd302a3668b1428d2fd821ce84001",
+                "parameters": [
+                    {
+                        "name": "orderId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 2003
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "requestType": {
+                                        "type": "string",
+                                        "example": "captureWallet"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Trả về payUrl chuyển hướng sang cổng MoMo"
+                    },
+                    "400": {
+                        "description": "Cổng MoMo từ chối kết nối"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không phải chủ đơn"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy đơn hàng"
+                    },
+                    "409": {
+                        "description": "Đơn đã hủy hoặc đã thanh toán thành công"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/payments/momo/ipn": {
+            "post": {
+                "tags": [
+                    "Payments"
+                ],
+                "summary": "MoMo IPN webhook (Backend xác minh chữ ký HMAC-SHA256, số tiền & chống lặp)",
+                "operationId": "3240eb1ad1f560a325a72438b0002e6f",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "partnerCode",
+                                    "orderId",
+                                    "requestId",
+                                    "amount",
+                                    "orderInfo",
+                                    "orderType",
+                                    "transId",
+                                    "resultCode",
+                                    "message",
+                                    "payType",
+                                    "responseTime",
+                                    "signature"
+                                ],
+                                "properties": {
+                                    "partnerCode": {
+                                        "type": "string",
+                                        "example": "MOMOBKUN20180529"
+                                    },
+                                    "orderId": {
+                                        "type": "string",
+                                        "example": "2003_1700000000"
+                                    },
+                                    "requestId": {
+                                        "type": "string",
+                                        "example": "2003_1700000000"
+                                    },
+                                    "amount": {
+                                        "type": "integer",
+                                        "example": 3890000
+                                    },
+                                    "orderInfo": {
+                                        "type": "string",
+                                        "example": "Thanh toan don hang #2003"
+                                    },
+                                    "orderType": {
+                                        "type": "string",
+                                        "example": "momo_wallet"
+                                    },
+                                    "transId": {
+                                        "type": "string",
+                                        "example": "MOMO_TX_001"
+                                    },
+                                    "resultCode": {
+                                        "type": "integer",
+                                        "example": 0
+                                    },
+                                    "message": {
+                                        "type": "string",
+                                        "example": "Successful."
+                                    },
+                                    "payType": {
+                                        "type": "string",
+                                        "example": "qr"
+                                    },
+                                    "responseTime": {
+                                        "type": "integer",
+                                        "example": 1700000100
+                                    },
+                                    "extraData": {
+                                        "type": "string",
+                                        "example": ""
+                                    },
+                                    "signature": {
+                                        "type": "string",
+                                        "example": "hmac_sha256_signature"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Xác minh & xử lý IPN thành công (hoặc ALREADY_CONFIRMED)"
+                    },
+                    "400": {
+                        "description": "Thiếu tham số, sai chữ ký hoặc lệch số tiền"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy đơn hàng / thanh toán"
+                    },
+                    "409": {
+                        "description": "Trùng mã giao dịch hoặc đơn đã hủy"
+                    }
+                }
+            }
+        },
+        "/api/payments/momo/callback": {
+            "get": {
+                "tags": [
+                    "Payments"
+                ],
+                "summary": "MoMo Return Callback (xác minh giao dịch và chuyển hướng về trang /order)",
+                "operationId": "afc9441895b285138c7256152e22eba5",
+                "parameters": [
+                    {
+                        "name": "partnerCode",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "orderId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "requestId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "amount",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "orderInfo",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "orderType",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "transId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "resultCode",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "message",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "payType",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "responseTime",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "signature",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "description": "Chuyển hướng về Frontend /order kèm trạng thái thanh toán"
+                    }
+                }
+            }
+        },
+        "/api/payments/{orderId}/vnpay": {
+            "post": {
+                "tags": [
+                    "Payments"
+                ],
+                "summary": "Khởi tạo đường dẫn thanh toán VNPay cho đơn hàng",
+                "operationId": "77626585564e886853f31a6d7d75c9fc",
+                "parameters": [
+                    {
+                        "name": "orderId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 2003
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Trả về payUrl chuyển hướng sang cổng VNPay"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Không phải chủ đơn"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy đơn hàng"
+                    },
+                    "409": {
+                        "description": "Đơn đã hủy hoặc đã thanh toán thành công"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/payments/vnpay/ipn": {
+            "get": {
+                "tags": [
+                    "Payments"
+                ],
+                "summary": "VNPay IPN webhook (xác minh HMAC-SHA512, số tiền & chống xử lý lặp)",
+                "operationId": "cc4d95fad74953e845e6158167d5f6a4",
+                "parameters": [
+                    {
+                        "name": "vnp_TmnCode",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "vnp_Amount",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "vnp_TxnRef",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "vnp_ResponseCode",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "example": "00"
+                        }
+                    },
+                    {
+                        "name": "vnp_TransactionStatus",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "example": "00"
+                        }
+                    },
+                    {
+                        "name": "vnp_TransactionNo",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "vnp_SecureHash",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Trả về mã RspCode chuẩn VNPay (00, 01, 02, 04, 97)"
+                    }
+                }
+            }
+        },
+        "/api/payments/vnpay/callback": {
+            "get": {
+                "tags": [
+                    "Payments"
+                ],
+                "summary": "VNPay Return Callback (xác minh giao dịch và chuyển hướng về trang /order)",
+                "operationId": "9d24c465e741f697a6c6250c1a6fc6d7",
+                "parameters": [
+                    {
+                        "name": "vnp_TmnCode",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "vnp_Amount",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "vnp_TxnRef",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "vnp_ResponseCode",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "example": "00"
+                        }
+                    },
+                    {
+                        "name": "vnp_TransactionNo",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "vnp_SecureHash",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "description": "Chuyển hướng về Frontend /order kèm trạng thái thanh toán"
+                    }
+                }
+            }
+        },
+        "/api/admin/orders": {
+            "get": {
+                "tags": [
+                    "Admin Orders"
+                ],
+                "summary": "Lấy toàn bộ danh sách đơn hàng (chỉ ADMIN / STAFF)",
+                "operationId": "d080eef3dfdde5df005610c5a56ea5d2",
+                "parameters": [
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "description": "Lọc theo trạng thái đơn hàng",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "PENDING",
+                                "PROCESSING",
+                                "SHIPPED",
+                                "DELIVERED",
+                                "CANCELLED"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Danh sách toàn bộ đơn hàng"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Yêu cầu quyền ADMIN hoặc STAFF"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/admin/orders/{orderId}/status": {
+            "put": {
+                "tags": [
+                    "Admin Orders"
+                ],
+                "summary": "Cập nhật trạng thái đơn hàng (chỉ ADMIN / STAFF)",
+                "operationId": "908ecd32419157969c0211ccf08c7613",
+                "parameters": [
+                    {
+                        "name": "orderId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 2003
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "trang_thai_don_hang"
+                                ],
+                                "properties": {
+                                    "trang_thai_don_hang": {
+                                        "type": "string",
+                                        "example": "SHIPPED",
+                                        "enum": [
+                                            "PENDING",
+                                            "PROCESSING",
+                                            "SHIPPED",
+                                            "DELIVERED",
+                                            "CANCELLED"
+                                        ]
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Cập nhật trạng thái đơn hàng thành công"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Yêu cầu quyền ADMIN hoặc STAFF"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy đơn hàng"
+                    },
+                    "409": {
+                        "description": "Không thể thay đổi trạng thái đơn đã hủy"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/admin/orders/{orderId}/payment": {
+            "put": {
+                "tags": [
+                    "Admin Orders"
+                ],
+                "summary": "Cập nhật trạng thái thanh toán của đơn hàng (chỉ ADMIN / STAFF)",
+                "operationId": "d86c878161e94cc0789046a799af6014",
+                "parameters": [
+                    {
+                        "name": "orderId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 2003
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "trang_thai_thanh_toan"
+                                ],
+                                "properties": {
+                                    "trang_thai_thanh_toan": {
+                                        "type": "string",
+                                        "example": "SUCCESS",
+                                        "enum": [
+                                            "PENDING",
+                                            "SUCCESS",
+                                            "FAILED",
+                                            "REFUNDED"
+                                        ]
+                                    },
+                                    "ma_giao_dich_cong": {
+                                        "type": "string",
+                                        "example": "ADMIN_CONFIRM_001",
+                                        "nullable": true
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Cập nhật thanh toán thành công"
+                    },
+                    "401": {
+                        "description": "Chưa đăng nhập"
+                    },
+                    "403": {
+                        "description": "Yêu cầu quyền ADMIN hoặc STAFF"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy bản ghi thanh toán"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/internal/orders/{orderId}/verify-purchase": {
+            "get": {
+                "tags": [
+                    "Internal"
+                ],
+                "summary": "Xác minh khách đã mua và nhận hàng (dùng cho after-sales-service)",
+                "operationId": "62044f386cd026a8e6a9ea844981ab4c",
+                "parameters": [
+                    {
+                        "name": "orderId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 2001
+                        }
+                    },
+                    {
+                        "name": "ma_nguoi_dung",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 1
+                        }
+                    },
+                    {
+                        "name": "ma_san_pham",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "example": 6
+                        }
+                    },
+                    {
+                        "name": "ma_bien_the",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "require_delivered",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Kết quả xác minh (eligible, reason_code, checks, order)"
+                    },
+                    "401": {
+                        "description": "Internal API key không hợp lệ"
+                    },
+                    "404": {
+                        "description": "Không tìm thấy đơn hàng"
+                    }
+                },
+                "security": [
+                    {
+                        "internalApiKey": []
+                    }
+                ]
+            }
+        }
+    },
+    "components": {
+        "securitySchemes": {
+            "bearerAuth": {
+                "type": "http",
+                "description": "Nhập JWT Access Token từ Auth Service (chỉ cần dán token, Swagger tự thêm tiền tố Bearer).",
+                "bearerFormat": "JWT",
+                "scheme": "bearer"
+            },
+            "internalApiKey": {
+                "type": "apiKey",
+                "description": "Khóa nội bộ (nếu cấu hình INTERNAL_API_KEY) dùng cho giao tiếp giữa các microservice.",
+                "name": "X-Internal-Api-Key",
+                "in": "header"
+            }
+        }
+    },
+    "tags": [
+        {
+            "name": "Cart",
+            "description": "Quản lý giỏ hàng (CartController)"
+        },
+        {
+            "name": "Orders",
+            "description": "Vòng đời đơn hàng khách hàng (OrderController)"
+        },
+        {
+            "name": "Payments",
+            "description": "Thanh toán MoMo / VNPay & Callback/IPN (PaymentController)"
+        },
+        {
+            "name": "Admin Orders",
+            "description": "Quản lý đơn hàng dành cho Staff / Admin (AdminOrderController)"
+        },
+        {
+            "name": "Internal",
+            "description": "API nội bộ cho các microservice khác (after-sales-service...)"
+        }
+    ]
+}
