@@ -8,10 +8,6 @@ use Illuminate\Http\Request;
 
 abstract class Controller
 {
-    /**
-     * Xác thực người dùng qua IAM Service.
-     * Trả về mảng [user, null] nếu hợp lệ, hoặc [null, JsonResponse] nếu lỗi.
-     */
     protected function authenticateUser(Request $request, IamAuthService $iamAuth): array
     {
         $auth = $iamAuth->authenticate($request);
@@ -22,9 +18,6 @@ abstract class Controller
         return [$auth['user'], null];
     }
 
-    /**
-     * Xác định mã người dùng mục tiêu và kiểm tra quyền sở hữu tài nguyên.
-     */
     protected function resolveAuthorizedUserId(
         Request $request,
         IamAuthService $iamAuth,

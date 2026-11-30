@@ -21,7 +21,6 @@ const STATUS_TABS = [
     { key: "CANCELLED", label: "Đã hủy" },
 ];
 
-// Đồng nhất tên phương thức thanh toán với bảng phuongthucthanhtoan (1=COD, 2=VietQR, 3=MoMo, 4=VNPay)
 const getPaymentName = (methodId) => {
     if (methodId === 1) return "Thanh toán khi nhận hàng (COD)";
     if (methodId === 2) return "Chuyển khoản ngân hàng (VietQR)";
@@ -289,7 +288,6 @@ function Order() {
             <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10 flex-1">
                 <p className="text-2xl sm:text-3xl font-bold text-gray-900">Đơn hàng của tôi</p>
 
-                {/* Shopee-style status tabs */}
                 <div className="mt-4 bg-white rounded-xl shadow-2xs overflow-x-auto">
                     <div className="flex min-w-max border-b border-gray-100">
                         {STATUS_TABS.map((tab) => {
@@ -344,7 +342,7 @@ function Order() {
                                     key={order.ma_don_hang}
                                     className="bg-white rounded-xl shadow-2xs overflow-hidden border border-gray-100"
                                 >
-                                    {/* Order Header (click to expand) */}
+                                    {/* Order Header */}
                                     <button
                                         type="button"
                                         onClick={() => handleToggleOrder(order.ma_don_hang)}
@@ -389,7 +387,6 @@ function Order() {
                                         </div>
                                     </button>
 
-                                    {/* Quick Action Bar for SHIPPED (Shopee-style) when collapsed */}
                                     {!isOpen && isShipped && (
                                         <div className="px-4 sm:px-5 py-3 bg-orange-50/50 border-t border-orange-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                                             <p className="text-xs sm:text-sm text-gray-600">
@@ -488,7 +485,6 @@ function Order() {
                                                 </div>
                                             </div>
 
-                                            {/* Shopee-style Action Buttons */}
                                             <div className="pt-3 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                                 {isShipped && (
                                                     <>
@@ -565,7 +561,6 @@ function Order() {
                 </div>
             </div>
 
-            {/* Modal xác nhận / xử lý / kết quả hủy đơn hàng */}
             {cancelModal && (
                 <div
                     role="dialog"
@@ -732,7 +727,6 @@ function Order() {
                 </div>
             )}
 
-            {/* Shopee-style Confirm Received Modal */}
             {confirmModalOrder && (
                 <div
                     className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"

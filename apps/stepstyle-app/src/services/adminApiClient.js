@@ -1,8 +1,6 @@
 import axios from 'axios';
 import { refreshToken as requestRefreshToken } from './authService';
 
-// Unwrap the backend's `{ success: true, data: ... }` envelope so callers keep
-// receiving the inner payload directly.
 const unwrapEnvelope = (response) => {
   if (response.data && response.data.success !== undefined && response.data.data !== undefined) {
     response.data = response.data.data;
@@ -10,7 +8,6 @@ const unwrapEnvelope = (response) => {
   return response;
 };
 
-// Attach the bearer token issued by the auth service when one is stored.
 const addAuthToken = (config) => {
   const token = localStorage.getItem('admin_token');
   if (token) {
@@ -106,7 +103,7 @@ export const productApiClient = createClient(
   import.meta.env.VITE_PRODUCT_API_URL || 'http://localhost:4008'
 );
 
-// Order Management Service (FastAPI - riêng phía Admin) on /api/v1
+// Order Management Service (FastAPI - Admin) on /api/v1
 export const orderApiClient = createClient(
   import.meta.env.VITE_ADMIN_ORDER_API_URL || 'http://localhost:4007/api/v1'
 );

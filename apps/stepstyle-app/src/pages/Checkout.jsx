@@ -11,7 +11,6 @@ import { clearGuestCart, isCustomerLoggedIn, loadActiveCart, showToast } from ".
 const DEFAULT_BASE_SHIPPING_FEE = 35000;
 const DEFAULT_FREE_SHIPPING_THRESHOLD = 500000;
 
-// Đồng bộ phương thức thanh toán với bảng phuongthucthanhtoan (1=COD, 2=VietQR, 3=MoMo, 4=VNPay)
 const DEFAULT_PAYMENT_OPTIONS = [
     { code: 'cod', name: 'Thanh toán khi nhận hàng (COD)', description: null },
     { code: 'bank_transfer', name: 'Chuyển khoản ngân hàng (VietQR)', description: null },
@@ -303,7 +302,6 @@ function CheckOut(){
             ghi_chu: '',
         };
 
-        // Tự động điền sẵn từ thông tin tài khoản đang đăng nhập trong localStorage
         if (isCustomerLoggedIn()) {
             try {
                 const storedUser = JSON.parse(localStorage.getItem('user') || 'null');
@@ -315,8 +313,6 @@ function CheckOut(){
                 }
             } catch {}
         }
-
-        // Ưu tiên khôi phục dữ liệu người dùng vừa nhập trước khi chuyển qua đăng nhập
         try {
             const saved = JSON.parse(sessionStorage.getItem('pending_checkout_state') || 'null');
             if (saved?.info) {
@@ -343,9 +339,7 @@ function CheckOut(){
     });
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [checkoutError, setCheckoutError] = useState('');
-    // Khóa đồng bộ bằng ref để chặn spam click xảy ra trước khi React kịp cập nhật state
     const isSubmittingRef = useRef(false);
-    // Đánh dấu đơn hàng đã tạo thành công để không mở lại nút đặt hàng trong lúc chuyển trang
     const orderCreatedRef = useRef(false);
     const navigate = useNavigate();
 
@@ -435,8 +429,6 @@ function CheckOut(){
         };
         fetchSettings();
     }, []);
-
-    // Ánh xạ ma_bien_the -> dữ liệu sản phẩm thật từ DB (không dùng giá giả mặc định)
     const variantLookup = useMemo(() => {
         const map = {};
         for (const product of products) {
@@ -489,8 +481,6 @@ function CheckOut(){
         (acc, item) => acc + Number(item.so_luong || 0) * Number(item.don_gia || 0),
         0
     );
-
-    // Chỉ giữ các phương thức thanh toán được hỗ trợ và khớp ID trong DB phuongthucthanhtoan
     const paymentOptions = useMemo(() => {
         if (!storeSettings) return DEFAULT_PAYMENT_OPTIONS;
         const supported = (storeSettings.payment_methods ?? []).filter(
@@ -501,8 +491,6 @@ function CheckOut(){
     const paymentMethod = paymentOptions.some(option => option.code === selectedPayment)
         ? selectedPayment
         : (paymentOptions[0]?.code ?? 'cod');
-
-    // Tính phí vận chuyển và giảm giá VIP đồng nhất với Backend OrderController::checkout()
     const vipPercent = Math.max(0, Math.min(100, Number(membership?.phan_tram_giam || 0)));
     const vipDiscount = Math.round((totalPrice * vipPercent) / 100);
     const shippingFee = useMemo(() => {
@@ -515,10 +503,6 @@ function CheckOut(){
         return threshold > 0 && totalPrice >= threshold ? 0 : base;
     }, [storeSettings, membership, totalItems, totalPrice]);
     const orderTotal = Math.max(0, totalPrice + shippingFee - vipDiscount);
-
-    // Lấy hoặc tạo mới Idempotency-Key gắn với nội dung đặt hàng hiện tại.
-    // Giữ nguyên UUID nếu khách hàng retry cùng giao dịch (timeout / mất mạng),
-    // chỉ tạo UUID mới khi nội dung đơn thay đổi hoặc bắt đầu giao dịch mới.
     const getOrCreateCheckoutIdempotencyKey = (payload) => {
         const fingerprint = JSON.stringify({
             ten_nguoi_nhan: payload.ten_nguoi_nhan,
@@ -550,7 +534,6 @@ function CheckOut(){
     };
 
     const handleCheckout = async () => {
-        // Chặn tuyệt đối nhiều click liên tiếp hoặc gọi lại sau khi đơn đã tạo
         if (isSubmittingRef.current || orderCreatedRef.current) {
             return;
         }
@@ -609,8 +592,6 @@ function CheckOut(){
             const idempotencyKey = getOrCreateCheckoutIdempotencyKey(payload);
             const res = await checkout(payload, idempotencyKey);
             const createdOrder = res?.data;
-
-            // Đánh dấu đã tạo đơn thành công -> giữ nút bị khóa đến khi rời trang
             orderCreatedRef.current = true;
             sessionStorage.removeItem('pending_checkout_state');
             sessionStorage.removeItem('checkout_idempotency_state');
@@ -646,7 +627,6 @@ function CheckOut(){
             const serverMsg = error?.response?.data?.message;
             setCheckoutError(serverMsg || 'Đặt hàng thất bại. Vui lòng thử lại.');
         } finally {
-            // Chỉ mở khóa lại nút nếu đơn hàng CHƯA được tạo thành công
             if (!orderCreatedRef.current) {
                 isSubmittingRef.current = false;
                 setIsSubmitting(false);

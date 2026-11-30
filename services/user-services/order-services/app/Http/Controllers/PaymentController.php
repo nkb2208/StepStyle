@@ -17,9 +17,6 @@ class PaymentController extends Controller
     {
     }
 
-    /**
-     * Truy vấn trạng thái thanh toán chính thức của đơn hàng từ backend.
-     */
     public function getPaymentStatus(Request $request, $orderID)
     {
         [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
@@ -55,9 +52,6 @@ class PaymentController extends Controller
         ], 200);
     }
 
-    /**
-     * Khởi tạo phiên thanh toán MoMo (kiểm tra đúng phương thức MoMo, đọc khóa từ config/env, bật TLS mặc định).
-     */
     public function payment_momo(Request $request, $orderID)
     {
         [$order, $error] = $this->loadPayableOrder($request, $orderID, (int) config('payment.methods.momo', 3), 'MoMo');
@@ -79,7 +73,6 @@ class PaymentController extends Controller
 
         $amountInt = (int) round((float) $order->tong_thanh_toan);
 
-        // Chống tạo phiên thanh toán trùng khi người dùng nhấn lặp trong thời gian phiên cũ còn hiệu lực
         $sessionKey = self::sessionCacheKey('momo', (int) $order->ma_don_hang);
         $cached = self::getCachedSession($sessionKey);
         if ($cached && (int) ($cached['amount'] ?? 0) === $amountInt && !empty($cached['payUrl'])) {
@@ -113,7 +106,6 @@ class PaymentController extends Controller
                 . "&requestType={$requestType}";
             $signature = hash_hmac('sha256', $rawHash, $secretKey);
 
-            // Bật xác minh chứng chỉ TLS mặc định; chỉ tắt nếu env MOMO_VERIFY_SSL=false
             $httpClient = Http::timeout(10);
             if (!(bool) config('payment.momo.verify_ssl', true)) {
                 $httpClient = $httpClient->withoutVerifying();
@@ -139,7 +131,6 @@ class PaymentController extends Controller
 
             if (isset($result['payUrl'])) {
                 self::storeCachedSession($sessionKey, $result['payUrl'], $amountInt);
-
                 return response()->json([
                     'status' => 'success',
                     'payUrl' => $result['payUrl'],
@@ -409,9 +400,6 @@ class PaymentController extends Controller
         });
     }
 
-    /**
-     * Khởi tạo phiên thanh toán VNPay (kiểm tra đúng phương thức VNPay, đọc khóa từ config/env).
-     */
     public function payment_vnpay(Request $request, $orderID)
     {
         [$order, $error] = $this->loadPayableOrder($request, $orderID, (int) config('payment.methods.vnpay', 4), 'VNPay');
@@ -801,7 +789,6 @@ class PaymentController extends Controller
         try {
             Cache::put($key, ['payUrl' => $payUrl, 'amount' => $amount], now()->addMinutes(10));
         } catch (\Throwable $e) {
-            // Không chặn tạo phiên thanh toán nếu cache tạm lỗi
         }
     }
 

@@ -93,26 +93,21 @@ class OrderController extends Controller
             ], 422);
         }
 
-        // 5. Lấy quyền lợi VIP từ User & Loyalty Service (thực hiện ngoài Transaction để không giữ khóa DB)
         $vipBenefits = $this->getVipBenefits($request, $ownerUserId);
 
-        // 6. Thực hiện Transaction đặt hàng nguyên tử
         DB::beginTransaction();
 
         try {
-            // Kiểm tra lại khóa chống trùng bên trong Transaction
             $lockedExisting = $this->findIdempotentOrder($ownerUserId, $idempotencyKey, true);
             if ($lockedExisting) {
                 DB::rollBack();
                 return $this->respondIdempotentOrder($lockedExisting, $requestHash);
             }
 
-            // Kiểm tra sản phẩm, tính giá từ DB và trừ tồn kho có điều kiện
             $itemsResult = $this->deductInventoryAndCalculateTotal($requestedQuantities);
             if (!$itemsResult['ok']) {
                 DB::rollBack();
 
-                // Nếu hết hàng do request song song cùng Idempotency-Key vừa commit trước đó thì trả đơn đã tạo
                 if ($itemsResult['status'] === 409) {
                     $concurrentOrder = $this->findIdempotentOrder($ownerUserId, $idempotencyKey);
                     if ($concurrentOrder) {
@@ -130,7 +125,6 @@ class OrderController extends Controller
             $resolvedItems = $itemsResult['resolved_items'];
             $variantIds = $itemsResult['variant_ids'];
 
-            // Tính phí vận chuyển, giảm giá VIP và áp dụng voucher từ DB
             $shippingFee = $this->calculateShippingFee($totalProductCost, $vipBenefits);
             $vipPercent = max(0.0, min(100.0, (float) ($vipBenefits['discount_percent'] ?? 0)));
             $vipDiscount = (int) round(($totalProductCost * $vipPercent) / 100);
@@ -147,7 +141,6 @@ class OrderController extends Controller
             $totalDiscount = min($totalProductCost, max(0, $vipDiscount + $voucherResult['discount']));
             $grandTotal = $totalProductCost - $totalDiscount + $shippingFee;
 
-            // Tạo đơn hàng gắn với ràng buộc UNIQUE(ma_nguoi_dung, idempotency_key)
             $order = Order::create([
                 'ma_nguoi_dung'       => $ownerUserId,
                 'ten_nguoi_nhan'      => $request->ten_nguoi_nhan,
@@ -192,7 +185,6 @@ class OrderController extends Controller
         } catch (\Throwable $e) {
             DB::rollBack();
 
-            // Bắt lỗi trùng UNIQUE(ma_nguoi_dung, idempotency_key) khi nhiều request đến đồng thời
             if ($this->isDuplicateKeyError($e)) {
                 $existingAfterRace = $this->findIdempotentOrder($ownerUserId, $idempotencyKey);
                 if ($existingAfterRace) {
@@ -217,7 +209,6 @@ class OrderController extends Controller
             ], 500);
         }
 
-        // 7. Đồng bộ Catalog sau khi MySQL đã commit thành công (không làm lỗi đơn nếu Catalog down)
         $this->syncCatalogAfterCheckout((int) $order->ma_don_hang, $resolvedItems);
 
         return response()->json([
@@ -227,9 +218,6 @@ class OrderController extends Controller
         ], 200);
     }
 
-    /**
-     * Lấy danh sách đơn hàng của người dùng đang đăng nhập.
-     */
     public function getMyOrders(Request $request)
     {
         [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
@@ -252,9 +240,6 @@ class OrderController extends Controller
         return response()->json(['data' => $orders], 200);
     }
 
-    /**
-     * Lấy danh sách đơn hàng theo mã người dùng.
-     */
     public function getOrders(Request $request, $userID)
     {
         [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
@@ -284,9 +269,6 @@ class OrderController extends Controller
         return response()->json(['data' => $orders], 200);
     }
 
-    /**
-     * Xem chi tiết một đơn hàng.
-     */
     public function getOrderDetail(Request $request, $orderID)
     {
         [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
@@ -308,11 +290,6 @@ class OrderController extends Controller
         return response()->json(['data' => $order], 200);
     }
 
-    /**
-     * Khách hàng xác nhận đã nhận hàng (SHIPPED -> DELIVERED).
-     * Chỉ tự động cập nhật thanh toán thành SUCCESS đối với đơn COD đang PENDING;
-     * KHÔNG tự đánh dấu SUCCESS cho MoMo / VNPay.
-     */
     public function confirmReceived(Request $request, $orderID)
     {
         [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
@@ -361,7 +338,6 @@ class OrderController extends Controller
                 ], 409);
             }
 
-            // Chỉ tự động chuyển thanh toán sang SUCCESS nếu là đơn COD đang chờ thu tiền (PENDING)
             $codMethodId = (int) config('payment.methods.cod', 1);
             if ($order->payment
                 && (int) $order->payment->ma_phuong_thuc === $codMethodId
@@ -398,9 +374,6 @@ class OrderController extends Controller
         }
     }
 
-    /**
-     * Khách hàng hủy đơn hàng (chỉ cho phép hủy đơn ở trạng thái PENDING, hoàn kho & voucher nguyên tử).
-     */
     public function cancelOrder(Request $request, $orderID)
     {
         [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
@@ -476,10 +449,6 @@ class OrderController extends Controller
         ], 200);
     }
 
-    /**
-     * API nội bộ cho After-sales Service xác minh quyền đánh giá.
-     * BẮT BUỘC xác thực Header X-Internal-Api-Key khớp với cấu hình INTERNAL_API_KEY (fail-closed).
-     */
     public function verifyPurchase(Request $request, $orderID)
     {
         $configuredKey = trim((string) config('payment.internal_api_key', ''));
@@ -602,9 +571,6 @@ class OrderController extends Controller
         ], 200);
     }
 
-    /**
-     * Đồng bộ hoàn tồn kho (RELEASE) sang Catalog Service sau khi hủy đơn, có ghi log khi thất bại.
-     */
     public static function notifyCatalogReleaseInventory(Order $order): void
     {
         $catalogUrl = rtrim((string) env('CATALOG_SERVICE_URL', ''), '/');
@@ -642,10 +608,6 @@ class OrderController extends Controller
             }
         }
     }
-
-    // =========================================================================
-    // CÁC HÀM PHỤ TRỢ ĐẶT HÀNG (PRIVATE)
-    // =========================================================================
 
     private function validateIdempotencyKey(Request $request): array
     {
@@ -745,9 +707,6 @@ class OrderController extends Controller
             || str_contains($message, 'unique constraint failed');
     }
 
-    /**
-     * Khóa dòng từng biến thể, kiểm tra trạng thái ACTIVE, lấy đơn giá thật từ DB và trừ tồn kho nguyên tử.
-     */
     private function deductInventoryAndCalculateTotal(array $requestedQuantities): array
     {
         $totalProductCost = 0;
