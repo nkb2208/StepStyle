@@ -4,41 +4,43 @@ import { Link, Route, Routes, useNavigate } from "react-router-dom";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { checkout, createMomoPayment, createVnpayPayment, generateIdempotencyKey } from "../services/orderApiService";
 import { getPublicSettings } from "../services/storefrontSettingsService";
-import { getProfile as getLoyaltyProfile, listAddresses } from "../services/loyaltyService";
-import { clearGuestCart, isCustomerLoggedIn, loadActiveCart } from "../utils/cartHelper";
+import { getPublicProducts, getEffectivePrice, FALLBACK_PRODUCT_IMAGE } from "../services/storefrontProductService";
+import { getMembership, getProfile as getLoyaltyProfile, listAddresses } from "../services/loyaltyService";
+import { clearGuestCart, isCustomerLoggedIn, loadActiveCart, showToast } from "../utils/cartHelper";
 
+const DEFAULT_BASE_SHIPPING_FEE = 35000;
+const DEFAULT_FREE_SHIPPING_THRESHOLD = 500000;
+
+// Đồng bộ phương thức thanh toán với bảng phuongthucthanhtoan (1=COD, 2=VietQR, 3=MoMo, 4=VNPay)
 const DEFAULT_PAYMENT_OPTIONS = [
     { code: 'cod', name: 'Thanh toán khi nhận hàng (COD)', description: null },
-    { code: 'card', name: 'Thẻ Tín dụng/Ghi nợ', description: null },
-    { code: 'momo', name: 'Thanh toán qua Momo', description: null },
-    { code: 'vnpay', name: 'Thanh toán qua VNPAY', description: null },
+    { code: 'bank_transfer', name: 'Chuyển khoản ngân hàng (VietQR)', description: null },
+    { code: 'momo', name: 'Ví điện tử MoMo', description: null },
+    { code: 'vnpay', name: 'VNPay QR / Thẻ ATM', description: null },
 ];
 
 const PAYMENT_METHOD_IDS = {
     cod: 1,
-    card: 2,
-    creditcard: 2,
+    bank_transfer: 2,
+    bank: 2,
     momo: 3,
-    bank_transfer: 4,
-    bank: 4,
-    vnpay: 5,
-    zalopay: 6,
+    vnpay: 4,
 };
 
-const getMeta = (ma_bien_the) => {
+const getStoredMeta = (ma_bien_the) => {
     let metadata = {};
     try {
         const stored = localStorage.getItem('variant_metadata');
         if (stored) metadata = JSON.parse(stored);
-    } catch (e) {}
+    } catch {}
     return {
-        ten_san_pham: 'Sản phẩm ' + ma_bien_the,
+        ten_san_pham: `Sản phẩm #${ma_bien_the}`,
         thuong_hieu: 'StepStyle',
-        don_gia: 2890000,
-        kich_co: '38',
-        mau_sac: 'Trắng',
-        hinh_anh: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=800&fit=crop&auto=format',
-        ...(metadata[ma_bien_the] || {})
+        don_gia: null,
+        kich_co: '',
+        mau_sac: '',
+        hinh_anh: FALLBACK_PRODUCT_IMAGE,
+        ...(metadata[ma_bien_the] || {}),
     };
 };
 
@@ -158,7 +160,7 @@ function Purchase({ info, paymentMethod, setPaymentMethod, paymentOptions }) {
                 JSON.stringify({ info, paymentMethod })
             );
             sessionStorage.setItem('post_login_redirect', '/checkout/confirm');
-            alert('Bạn cần đăng nhập trước khi thanh toán');
+            showToast('Bạn cần đăng nhập trước khi thanh toán', 'error');
             navigate("/login");
             return;
         }
@@ -192,20 +194,6 @@ function Purchase({ info, paymentMethod, setPaymentMethod, paymentOptions }) {
                     </div>
                 ))}
 
-                {paymentMethod === 'card' && (
-                    <div className="mt-4 pl-4 border-l-2 border-gray-300">
-                        <form action="" className="w-full">
-                            <input className="border border-gray-300 rounded-xl w-full p-2" placeholder="Số thẻ" type="text" name="" id="" />
-                            <input className="border border-gray-300 rounded-xl w-full p-2 mt-4" placeholder="Tên in trên thẻ" type="text" name="" id="" />
-                            
-                            <div className="mt-4 w-full flex items-center justify-between gap-2">
-                                <input className="border border-gray-300 rounded-xl w-1/2 p-2" placeholder="MM/YY" type="text" name="" id="" />
-                                <input className="border border-gray-300 rounded-xl w-1/2 p-2" placeholder="CVV" type="text" name="" id="" />
-                            </div>
-                        </form>
-                    </div>
-                )}
-
                 <div className="flex flex-col-reverse sm:flex-row mt-5 gap-3">
                     <Link to='/checkout/info' className="w-full sm:w-1/2 flex items-center justify-center p-3 border border-gray-300 rounded-xl font-bold">Quay lại</Link>
                     <button onClick={handleToGoCheckOut} className="cursor-pointer w-full sm:w-1/2 flex items-center justify-center p-3 bg-orange-400 hover:bg-orange-500 rounded-xl text-white font-bold">Tiếp tục</button>
@@ -215,30 +203,29 @@ function Purchase({ info, paymentMethod, setPaymentMethod, paymentOptions }) {
     );
 }
 
-function Confirmation({ info, paymentMethod, paymentOptions, cartItems, handleCheckout, isSubmitting, checkoutError }) {
+function Confirmation({ info, paymentMethod, paymentOptions, cartItems, hasMissingPrice, handleCheckout, isSubmitting, checkoutError }) {
     const paymentName = paymentOptions.find(option => option.code === paymentMethod)?.name || '';
     return(
         <>
             <p className="font-bold">Xác nhận đơn hàng</p>
             <div>
-                {cartItems.map((item, index) => {
-                    const meta = getMeta(item.ma_bien_the);
-                    return (
-                        <div key={index} className="mt-4 border-b border-gray-200 pb-4 flex items-start sm:items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                                <img className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover shrink-0" src={meta.hinh_anh} alt="" />
-                                <div className="min-w-0">
-                                    <p className="font-bold text-sm sm:text-base line-clamp-2">{meta.ten_san_pham}</p>
-                                    <p className="text-xs text-gray-500">Size {meta.kich_co} - <span>{meta.mau_sac}</span> x{item.so_luong}</p>
-                                </div>
-                            </div>
-
-                            <div className="shrink-0 font-semibold text-sm sm:text-base">
-                                {(item.so_luong * item.don_gia).toLocaleString('vi-VN')} đ
+                {cartItems.map((item, index) => (
+                    <div key={item.ma_bien_the || index} className="mt-4 border-b border-gray-200 pb-4 flex items-start sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                            <img className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover shrink-0" src={item.hinh_anh} alt={item.ten_san_pham} />
+                            <div className="min-w-0">
+                                <p className="font-bold text-sm sm:text-base line-clamp-2">{item.ten_san_pham}</p>
+                                <p className="text-xs text-gray-500">Size {item.kich_co || '-'} - <span>{item.mau_sac || '-'}</span> x{item.so_luong}</p>
                             </div>
                         </div>
-                    );
-                })}
+
+                        <div className="shrink-0 font-semibold text-sm sm:text-base">
+                            {item.hasValidPrice
+                                ? `${(item.so_luong * item.don_gia).toLocaleString('vi-VN')} đ`
+                                : <span className="text-red-500 text-xs">Không có dữ liệu giá</span>}
+                        </div>
+                    </div>
+                ))}
 
                 <div className="mt-4 border-b border-gray-200 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-sm sm:text-base">
                     <p className="text-gray-500">Giao đến</p>
@@ -249,6 +236,15 @@ function Confirmation({ info, paymentMethod, paymentOptions, cartItems, handleCh
                     <p className="text-gray-500">Thanh toán</p>
                     <p className="font-bold">{paymentName}</p>
                 </div>
+
+                {hasMissingPrice && (
+                    <div
+                        role="alert"
+                        className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
+                    >
+                        Không tải được giá bán thực tế của một số sản phẩm trong giỏ hàng. Vui lòng tải lại trang trước khi đặt hàng.
+                    </div>
+                )}
 
                 {checkoutError && (
                     <div
@@ -274,10 +270,10 @@ function Confirmation({ info, paymentMethod, paymentOptions, cartItems, handleCh
                     <button
                         type="button"
                         onClick={handleCheckout}
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || hasMissingPrice}
                         aria-busy={isSubmitting}
                         className={`w-full sm:w-1/2 flex items-center justify-center gap-2 p-3 rounded-xl text-white font-bold transition ${
-                            isSubmitting
+                            isSubmitting || hasMissingPrice
                                 ? 'bg-orange-300 cursor-not-allowed'
                                 : 'bg-orange-400 hover:bg-orange-500 cursor-pointer'
                         }`}
@@ -335,6 +331,8 @@ function CheckOut(){
 
         return initial;
     });
+    const [products, setProducts] = useState([]);
+    const [membership, setMembership] = useState(null);
     const [storeSettings, setStoreSettings] = useState(null);
     const [selectedPayment, setSelectedPayment] = useState(() => {
         try {
@@ -352,16 +350,23 @@ function CheckOut(){
     const navigate = useNavigate();
 
     useEffect(() => {
-        const fetchCart = async () => {
+        const fetchCartAndProducts = async () => {
             try {
-                const data = await loadActiveCart();
-                if (data && data.data) setCart(data.data);
+                const [cartRes, prodList] = await Promise.all([
+                    loadActiveCart(),
+                    getPublicProducts().catch((err) => {
+                        console.error("Không tải được danh sách sản phẩm từ DB:", err);
+                        return [];
+                    }),
+                ]);
+                if (cartRes && cartRes.data) setCart(cartRes.data);
                 else setCart(null);
+                if (Array.isArray(prodList)) setProducts(prodList);
             } catch (error) {
                 console.error("Không tải được giỏ hàng:", error);
             }
         };
-        fetchCart();
+        fetchCartAndProducts();
     }, []);
 
     useEffect(() => {
@@ -369,9 +374,10 @@ function CheckOut(){
         let active = true;
 
         const fetchLoggedInProfile = async () => {
-            const [profileRes, addressesRes] = await Promise.allSettled([
+            const [profileRes, addressesRes, membershipRes] = await Promise.allSettled([
                 getLoyaltyProfile(),
                 listAddresses(),
+                getMembership(),
             ]);
             if (!active) return;
 
@@ -380,6 +386,9 @@ function CheckOut(){
                 addressesRes.status === 'fulfilled' && Array.isArray(addressesRes.value)
                     ? addressesRes.value
                     : [];
+            if (membershipRes.status === 'fulfilled' && membershipRes.value) {
+                setMembership(membershipRes.value);
+            }
             const defaultAddr = addresses.find((a) => a.mac_dinh) || addresses[0] || null;
             const formattedAddr = defaultAddr
                 ? [
@@ -427,27 +436,85 @@ function CheckOut(){
         fetchSettings();
     }, []);
 
-    const cartItems = (cart?.items || []).map(item => ({
-        ...item,
-        don_gia: Number(item.don_gia ?? getMeta(item.ma_bien_the).don_gia ?? 2890000)
-    }));
-    const totalItems = cartItems.reduce((acc, item) => acc + item.so_luong, 0);
-    const totalPrice = cartItems.reduce((acc, item) => acc + (item.so_luong * item.don_gia), 0);
+    // Ánh xạ ma_bien_the -> dữ liệu sản phẩm thật từ DB (không dùng giá giả mặc định)
+    const variantLookup = useMemo(() => {
+        const map = {};
+        for (const product of products) {
+            for (const variant of product.danh_sach_bien_the || []) {
+                map[Number(variant.ma_bien_the)] = { product, variant };
+            }
+        }
+        return map;
+    }, [products]);
 
-    const paymentOptions = useMemo(
-        () => (storeSettings ? (storeSettings.payment_methods ?? []) : DEFAULT_PAYMENT_OPTIONS),
-        [storeSettings]
+    const cartItems = useMemo(() => {
+        return (cart?.items || []).map((item) => {
+            const dbEntry = variantLookup[Number(item.ma_bien_the)];
+            const fallbackMeta = getStoredMeta(item.ma_bien_the);
+
+            if (dbEntry) {
+                const { product, variant } = dbEntry;
+                const effectivePrice = getEffectivePrice(product);
+                const hasValidPrice = Number.isFinite(effectivePrice) && effectivePrice > 0;
+                return {
+                    ...item,
+                    ten_san_pham: product.ten_san_pham,
+                    kich_co: String(variant.kich_co || ''),
+                    mau_sac: variant.mau_sac || '',
+                    hinh_anh: variant.hinh_anh_bien_the || product.hinh_anh_dai_dien || FALLBACK_PRODUCT_IMAGE,
+                    don_gia: hasValidPrice ? effectivePrice : null,
+                    hasValidPrice,
+                };
+            }
+
+            const rawPrice = item.don_gia ?? fallbackMeta.don_gia;
+            const parsedPrice = rawPrice !== undefined && rawPrice !== null ? Number(rawPrice) : NaN;
+            const hasValidPrice = Number.isFinite(parsedPrice) && parsedPrice > 0;
+
+            return {
+                ...item,
+                ten_san_pham: item.ten_san_pham || fallbackMeta.ten_san_pham,
+                kich_co: String(item.kich_co || fallbackMeta.kich_co || ''),
+                mau_sac: item.mau_sac || fallbackMeta.mau_sac || '',
+                hinh_anh: item.hinh_anh || fallbackMeta.hinh_anh || FALLBACK_PRODUCT_IMAGE,
+                don_gia: hasValidPrice ? parsedPrice : null,
+                hasValidPrice,
+            };
+        });
+    }, [cart, variantLookup]);
+
+    const hasMissingPrice = cartItems.some((item) => !item.hasValidPrice);
+    const totalItems = cartItems.reduce((acc, item) => acc + Number(item.so_luong || 0), 0);
+    const totalPrice = cartItems.reduce(
+        (acc, item) => acc + Number(item.so_luong || 0) * Number(item.don_gia || 0),
+        0
     );
+
+    // Chỉ giữ các phương thức thanh toán được hỗ trợ và khớp ID trong DB phuongthucthanhtoan
+    const paymentOptions = useMemo(() => {
+        if (!storeSettings) return DEFAULT_PAYMENT_OPTIONS;
+        const supported = (storeSettings.payment_methods ?? []).filter(
+            (option) => PAYMENT_METHOD_IDS[option.code] !== undefined
+        );
+        return supported.length > 0 ? supported : DEFAULT_PAYMENT_OPTIONS;
+    }, [storeSettings]);
     const paymentMethod = paymentOptions.some(option => option.code === selectedPayment)
         ? selectedPayment
         : (paymentOptions[0]?.code ?? 'cod');
 
+    // Tính phí vận chuyển và giảm giá VIP đồng nhất với Backend OrderController::checkout()
+    const vipPercent = Math.max(0, Math.min(100, Number(membership?.phan_tram_giam || 0)));
+    const vipDiscount = Math.round((totalPrice * vipPercent) / 100);
     const shippingFee = useMemo(() => {
-        const base = Number(storeSettings?.base_shipping_fee ?? 0);
-        const threshold = Number(storeSettings?.free_shipping_threshold ?? 0);
-        return totalPrice >= threshold ? 0 : base;
-    }, [storeSettings, totalPrice]);
-    const orderTotal = totalPrice + shippingFee;
+        if (totalItems === 0) return 0;
+        if (membership?.mien_phi_van_chuyen) return 0;
+        const base = Number(storeSettings?.base_shipping_fee ?? DEFAULT_BASE_SHIPPING_FEE);
+        const threshold = Number(
+            storeSettings?.free_shipping_threshold ?? DEFAULT_FREE_SHIPPING_THRESHOLD
+        );
+        return threshold > 0 && totalPrice >= threshold ? 0 : base;
+    }, [storeSettings, membership, totalItems, totalPrice]);
+    const orderTotal = Math.max(0, totalPrice + shippingFee - vipDiscount);
 
     // Lấy hoặc tạo mới Idempotency-Key gắn với nội dung đặt hàng hiện tại.
     // Giữ nguyên UUID nếu khách hàng retry cùng giao dịch (timeout / mất mạng),
@@ -506,6 +573,11 @@ function CheckOut(){
             return;
         }
 
+        if (hasMissingPrice) {
+            setCheckoutError('Không lấy được giá sản phẩm từ hệ thống. Vui lòng tải lại trang.');
+            return;
+        }
+
         isSubmittingRef.current = true;
         setIsSubmitting(true);
         setCheckoutError('');
@@ -513,17 +585,14 @@ function CheckOut(){
         try {
             const ma_phuong_thuc = PAYMENT_METHOD_IDS[paymentMethod] ?? 1;
 
-            const items = cartItems.map(i => {
-                const meta = getMeta(i.ma_bien_the);
-                return {
-                    ma_bien_the: i.ma_bien_the,
-                    ten_san_pham: meta.ten_san_pham,
-                    kich_co: meta.kich_co,
-                    mau_sac: meta.mau_sac,
-                    so_luong: i.so_luong,
-                    don_gia: i.don_gia
-                };
-            });
+            const items = cartItems.map((i) => ({
+                ma_bien_the: i.ma_bien_the,
+                ten_san_pham: i.ten_san_pham,
+                kich_co: i.kich_co,
+                mau_sac: i.mau_sac,
+                so_luong: i.so_luong,
+                don_gia: i.don_gia,
+            }));
 
             const payload = {
                 ten_nguoi_nhan: info.ten_nguoi_nhan || 'Khách hàng',
@@ -601,7 +670,7 @@ function CheckOut(){
                                 <Route path="/" element={<CustomerInfo info={info} setInfo={setInfo} />} />
                                 <Route path="/info" element={<CustomerInfo info={info} setInfo={setInfo} />} />
                                 <Route path="/purchase" element={<Purchase info={info} paymentMethod={paymentMethod} setPaymentMethod={setSelectedPayment} paymentOptions={paymentOptions} />} />
-                                <Route path="/confirm" element={<Confirmation info={info} paymentMethod={paymentMethod} paymentOptions={paymentOptions} cartItems={cartItems} handleCheckout={handleCheckout} isSubmitting={isSubmitting} checkoutError={checkoutError} />} />
+                                <Route path="/confirm" element={<Confirmation info={info} paymentMethod={paymentMethod} paymentOptions={paymentOptions} cartItems={cartItems} hasMissingPrice={hasMissingPrice} handleCheckout={handleCheckout} isSubmitting={isSubmitting} checkoutError={checkoutError} />} />
                             </Routes>
                         </div>
 
@@ -609,21 +678,29 @@ function CheckOut(){
                             <p className="font-bold">Đơn hàng (<span>{totalItems}</span> sản phẩm)</p>
 
                             <div className="pb-4 border-b mt-4 text-xs sm:text-sm w-full flex flex-col gap-2">
-                                {cartItems.map((item, idx) => {
-                                    const meta = getMeta(item.ma_bien_the);
-                                    return (
-                                        <div key={idx} className="flex items-center justify-between gap-2">
-                                            <p className="truncate">{meta.ten_san_pham} x<span>{item.so_luong}</span></p>
-                                            <p className="shrink-0">{(item.so_luong * item.don_gia).toLocaleString('vi-VN')} đ</p>
-                                        </div>
-                                    );
-                                })}
+                                {cartItems.map((item, idx) => (
+                                    <div key={item.ma_bien_the || idx} className="flex items-center justify-between gap-2">
+                                        <p className="truncate">{item.ten_san_pham} x<span>{item.so_luong}</span></p>
+                                        <p className="shrink-0">
+                                            {item.hasValidPrice
+                                                ? `${(item.so_luong * item.don_gia).toLocaleString('vi-VN')} đ`
+                                                : <span className="text-red-500 text-xs">Chưa có giá</span>}
+                                        </p>
+                                    </div>
+                                ))}
                             </div>
 
                             <div className="mt-4 text-xs sm:text-sm w-full flex items-center justify-between">
                                 <p>Tạm tính</p>
                                 <p>{totalPrice.toLocaleString('vi-VN')} đ</p>
                             </div>
+
+                            {vipDiscount > 0 && (
+                                <div className="mt-3 text-xs sm:text-sm w-full flex items-center justify-between text-emerald-600">
+                                    <p>Ưu đãi VIP ({vipPercent}%)</p>
+                                    <p>-{vipDiscount.toLocaleString('vi-VN')} đ</p>
+                                </div>
+                            )}
 
                             <div className="mt-3 text-xs sm:text-sm w-full flex items-center justify-between">
                                 <p>Vận chuyển</p>

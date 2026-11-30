@@ -6,10 +6,10 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Services\IamAuthService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
 
 class PaymentController extends Controller
 {
@@ -17,11 +17,14 @@ class PaymentController extends Controller
     {
     }
 
+    /**
+     * Truy vấn trạng thái thanh toán chính thức của đơn hàng từ backend.
+     */
     public function getPaymentStatus(Request $request, $orderID)
     {
-        $auth = $this->iamAuth->authenticate($request);
-        if (!$auth['ok']) {
-            return $this->iamAuth->errorResponse($auth);
+        [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
+        if ($authError) {
+            return $authError;
         }
 
         $order = Order::with('payment')->find($orderID);
@@ -32,7 +35,7 @@ class PaymentController extends Controller
             ], 404);
         }
 
-        if ($denied = $this->iamAuth->authorizeOwner($auth['user'], (int) $order->ma_nguoi_dung)) {
+        if ($denied = $this->iamAuth->authorizeOwner($authUser, (int) $order->ma_nguoi_dung)) {
             return $denied;
         }
 
@@ -45,59 +48,49 @@ class PaymentController extends Controller
                 'trang_thai_don_hang'   => $order->trang_thai_don_hang,
                 'tong_thanh_toan'       => (int) round((float) $order->tong_thanh_toan),
                 'trang_thai_thanh_toan' => $payment?->trang_thai_thanh_toan ?? 'PENDING',
-                'ma_giao_dich'          => self::readPaymentTransactionId($payment),
+                'ma_giao_dich'          => $payment?->ma_giao_dich_cong,
                 'ngay_thanh_toan'       => $payment?->ngay_thanh_toan,
                 'payment'               => $payment,
             ],
         ], 200);
     }
 
+    /**
+     * Khởi tạo phiên thanh toán MoMo (kiểm tra đúng phương thức MoMo, đọc khóa từ config/env, bật TLS mặc định).
+     */
     public function payment_momo(Request $request, $orderID)
     {
-        $auth = $this->iamAuth->authenticate($request);
-        if (!$auth['ok']) {
-            return $this->iamAuth->errorResponse($auth);
+        [$order, $error] = $this->loadPayableOrder($request, $orderID, (int) config('payment.methods.momo', 3), 'MoMo');
+        if ($error) {
+            return $error;
         }
 
-        $order = Order::with('payment')->find($orderID);
-        if (!$order) {
-            return response()->json([
-                'message' => 'Khong tim thay don hang',
-            ], 404);
-        }
+        $partnerCode = (string) config('payment.momo.partner_code', '');
+        $accessKey = (string) config('payment.momo.access_key', '');
+        $secretKey = (string) config('payment.momo.secret_key', '');
+        $endpoint = (string) config('payment.momo.endpoint', '');
 
-        if ($denied = $this->iamAuth->authorizeOwner($auth['user'], (int) $order->ma_nguoi_dung)) {
-            return $denied;
-        }
-
-        if ($order->trang_thai_don_hang === 'CANCELLED') {
+        if ($partnerCode === '' || $accessKey === '' || $secretKey === '' || $endpoint === '') {
             return response()->json([
                 'status'  => 'error',
-                'message' => 'Không thể thanh toán cho đơn hàng đã bị hủy.',
-            ], 409);
-        }
-
-        if ($order->payment && $order->payment->trang_thai_thanh_toan === 'SUCCESS') {
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'Đơn hàng này đã được thanh toán thành công trước đó.',
-            ], 409);
+                'message' => 'Cổng thanh toán MoMo chưa được cấu hình đầy đủ trên máy chủ.',
+            ], 500);
         }
 
         $amountInt = (int) round((float) $order->tong_thanh_toan);
-        if ($amountInt <= 0) {
+
+        // Chống tạo phiên thanh toán trùng khi người dùng nhấn lặp trong thời gian phiên cũ còn hiệu lực
+        $sessionKey = self::sessionCacheKey('momo', (int) $order->ma_don_hang);
+        $cached = self::getCachedSession($sessionKey);
+        if ($cached && (int) ($cached['amount'] ?? 0) === $amountInt && !empty($cached['payUrl'])) {
             return response()->json([
-                'status'  => 'error',
-                'message' => 'Số tiền thanh toán của đơn hàng không hợp lệ.',
-            ], 422);
+                'status'         => 'success',
+                'reused_session' => true,
+                'payUrl'         => $cached['payUrl'],
+            ], 200);
         }
 
-        $orderServiceUrl = rtrim((string) (env('ORDER_SERVICE_URL') ?: 'http://127.0.0.1:8000'), '/');
-        $endpoint = env('MOMO_ENDPOINT') ?: 'https://test-payment.momo.vn/v2/gateway/api/create';
-        $partnerCode = env('MOMO_PARTNER_CODE') ?: 'MOMOBKUN20180529';
-        $accessKey = env('MOMO_ACCESS_KEY') ?: 'klm05TvNBzhg7h7j';
-        $secretKey = env('MOMO_SECRET_KEY') ?: 'at67qH6mk8w5Y1nAyMoYKMWACiEi2bsa';
-
+        $orderServiceUrl = (string) config('payment.order_service_url');
         $orderInfo = 'Thanh toan don hang #' . $order->ma_don_hang;
         $amount = (string) $amountInt;
         $momoOrderId = $order->ma_don_hang . '_' . time();
@@ -120,7 +113,13 @@ class PaymentController extends Controller
                 . "&requestType={$requestType}";
             $signature = hash_hmac('sha256', $rawHash, $secretKey);
 
-            $response = Http::timeout(10)->withoutVerifying()->post($endpoint, [
+            // Bật xác minh chứng chỉ TLS mặc định; chỉ tắt nếu env MOMO_VERIFY_SSL=false
+            $httpClient = Http::timeout(10);
+            if (!(bool) config('payment.momo.verify_ssl', true)) {
+                $httpClient = $httpClient->withoutVerifying();
+            }
+
+            $response = $httpClient->post($endpoint, [
                 'partnerCode' => $partnerCode,
                 'partnerName' => 'StepStyle Store',
                 'storeId'     => 'StepStyle',
@@ -139,6 +138,8 @@ class PaymentController extends Controller
             $result = $response->json();
 
             if (isset($result['payUrl'])) {
+                self::storeCachedSession($sessionKey, $result['payUrl'], $amountInt);
+
                 return response()->json([
                     'status' => 'success',
                     'payUrl' => $result['payUrl'],
@@ -147,7 +148,7 @@ class PaymentController extends Controller
 
             return response()->json([
                 'status'  => 'error',
-                'message' => $result['message'] ?? 'Cổng MoMo chính thức từ chối kết nối (Mã phản hồi HTTP: ' . $response->status() . '). Vui lòng kiểm tra tài khoản MoMo Business và IP Whitelist.',
+                'message' => $result['message'] ?? 'Cổng MoMo từ chối kết nối (HTTP ' . $response->status() . ').',
                 'detail'  => $result ?? $response->body(),
             ], 400);
         } catch (\Throwable $e) {
@@ -163,20 +164,20 @@ class PaymentController extends Controller
         $verification = $this->processMomoVerification($request->all());
 
         return response()->json([
-            'status'      => $verification['ok'] ? 'success' : 'error',
-            'code'        => $verification['code'],
-            'resultCode'  => $verification['ok'] ? 0 : 1,
-            'message'     => $verification['message'],
-            'order_id'    => $verification['order_id'] ?? null,
-            'payment'     => $verification['payment_status'] ?? null,
+            'status'     => $verification['ok'] ? 'success' : 'error',
+            'code'       => $verification['code'],
+            'resultCode' => $verification['ok'] ? 0 : 1,
+            'message'    => $verification['message'],
+            'order_id'   => $verification['order_id'] ?? null,
+            'payment'    => $verification['payment_status'] ?? null,
         ], $verification['http']);
     }
 
     public function momoCallback(Request $request)
     {
         $verification = $this->processMomoVerification($request->query());
+        $frontendUrl = (string) config('payment.frontend_url');
 
-        $frontendUrl = rtrim((string) env('FRONTEND_URL', 'http://localhost:5173'), '/');
         $query = http_build_query(array_filter([
             'gateway'       => 'momo',
             'orderId'       => $verification['order_id'] ?? null,
@@ -216,11 +217,21 @@ class PaymentController extends Controller
             }
         }
 
-        $configuredPartnerCode = env('MOMO_PARTNER_CODE') ?: 'MOMOBKUN20180529';
-        $accessKey = env('MOMO_ACCESS_KEY') ?: 'klm05TvNBzhg7h7j';
-        $secretKey = env('MOMO_SECRET_KEY') ?: 'at67qH6mk8w5Y1nAyMoYKMWACiEi2bsa';
+        $configuredPartnerCode = (string) config('payment.momo.partner_code', '');
+        $accessKey = (string) config('payment.momo.access_key', '');
+        $secretKey = (string) config('payment.momo.secret_key', '');
 
-        if ((string) $data['partnerCode'] !== (string) $configuredPartnerCode) {
+        if ($configuredPartnerCode === '' || $accessKey === '' || $secretKey === '') {
+            return [
+                'ok'              => false,
+                'http'            => 500,
+                'code'            => 'GATEWAY_NOT_CONFIGURED',
+                'redirect_status' => 'invalid',
+                'message'         => 'Cấu hình MoMo trên máy chủ chưa đầy đủ.',
+            ];
+        }
+
+        if ((string) $data['partnerCode'] !== $configuredPartnerCode) {
             return [
                 'ok'              => false,
                 'http'            => 400,
@@ -247,9 +258,7 @@ class PaymentController extends Controller
 
         $expectedSignature = hash_hmac('sha256', $rawHash, $secretKey);
         if (!hash_equals($expectedSignature, (string) $data['signature'])) {
-            Log::warning('MoMo callback/IPN signature verification failed', [
-                'orderId' => $data['orderId'],
-            ]);
+            Log::warning('MoMo signature verification failed', ['orderId' => $data['orderId']]);
 
             return [
                 'ok'              => false,
@@ -364,12 +373,12 @@ class PaymentController extends Controller
             }
 
             if ($resultCode === 0) {
-                $updateData = [
+                $payment->update([
                     'trang_thai_thanh_toan' => 'SUCCESS',
+                    'ma_giao_dich_cong'     => $transId,
                     'ngay_thanh_toan'       => now(),
-                ];
-                self::assignPaymentTransactionColumns($updateData, $transId);
-                $payment->update($updateData);
+                ]);
+                self::clearCachedPaymentSessions($orderId);
 
                 return [
                     'ok'              => true,
@@ -382,11 +391,11 @@ class PaymentController extends Controller
                 ];
             }
 
-            $updateData = [
+            $payment->update([
                 'trang_thai_thanh_toan' => 'FAILED',
-            ];
-            self::assignPaymentTransactionColumns($updateData, $transId);
-            $payment->update($updateData);
+                'ma_giao_dich_cong'     => $transId,
+            ]);
+            self::clearCachedPaymentSessions($orderId);
 
             return [
                 'ok'              => true,
@@ -400,82 +409,67 @@ class PaymentController extends Controller
         });
     }
 
+    /**
+     * Khởi tạo phiên thanh toán VNPay (kiểm tra đúng phương thức VNPay, đọc khóa từ config/env).
+     */
     public function payment_vnpay(Request $request, $orderID)
     {
-        $auth = $this->iamAuth->authenticate($request);
-        if (!$auth['ok']) {
-            return $this->iamAuth->errorResponse($auth);
+        [$order, $error] = $this->loadPayableOrder($request, $orderID, (int) config('payment.methods.vnpay', 4), 'VNPay');
+        if ($error) {
+            return $error;
         }
 
-        $order = Order::with('payment')->find($orderID);
-        if (!$order) {
-            return response()->json(['message' => 'Không tìm thấy đơn hàng'], 404);
-        }
+        $vnpTmnCode = (string) config('payment.vnpay.tmn_code', '');
+        $vnpHashSecret = (string) config('payment.vnpay.hash_secret', '');
+        $vnpUrl = (string) config('payment.vnpay.url', '');
 
-        if ($denied = $this->iamAuth->authorizeOwner($auth['user'], (int) $order->ma_nguoi_dung)) {
-            return $denied;
-        }
-
-        if ($order->trang_thai_don_hang === 'CANCELLED') {
+        if ($vnpTmnCode === '' || $vnpHashSecret === '' || $vnpUrl === '') {
             return response()->json([
                 'status'  => 'error',
-                'message' => 'Không thể thanh toán cho đơn hàng đã bị hủy.',
-            ], 409);
-        }
-
-        if ($order->payment && $order->payment->trang_thai_thanh_toan === 'SUCCESS') {
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'Đơn hàng này đã được thanh toán thành công trước đó.',
-            ], 409);
+                'message' => 'Cổng thanh toán VNPay chưa được cấu hình đầy đủ trên máy chủ.',
+            ], 500);
         }
 
         $amount = (int) round((float) $order->tong_thanh_toan);
-        if ($amount <= 0) {
+
+        $sessionKey = self::sessionCacheKey('vnpay', (int) $order->ma_don_hang);
+        $cached = self::getCachedSession($sessionKey);
+        if ($cached && (int) ($cached['amount'] ?? 0) === $amount && !empty($cached['payUrl'])) {
             return response()->json([
-                'status'  => 'error',
-                'message' => 'Số tiền thanh toán của đơn hàng không hợp lệ.',
-            ], 422);
+                'status'         => 'success',
+                'reused_session' => true,
+                'payUrl'         => $cached['payUrl'],
+            ], 200);
         }
 
         date_default_timezone_set('Asia/Ho_Chi_Minh');
 
-        $orderServiceUrl = rtrim((string) (env('ORDER_SERVICE_URL') ?: 'http://127.0.0.1:8000'), '/');
-        $vnp_TmnCode = env('VNPAY_TMN_CODE') ?: 'H0FXLGFO';
-        $vnp_HashSecret = env('VNPAY_HASH_SECRET') ?: 'IJVDDNUKRJBYDUZUQPYVQCJEIBMTNRRU';
-        $vnp_Url = env('VNPAY_URL') ?: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html';
-        $vnp_Returnurl = "{$orderServiceUrl}/api/payments/vnpay/callback";
-
-        $vnp_TxnRef = $order->ma_don_hang . '_' . time();
+        $orderServiceUrl = (string) config('payment.order_service_url');
+        $vnpReturnUrl = "{$orderServiceUrl}/api/payments/vnpay/callback";
+        $vnpTxnRef = $order->ma_don_hang . '_' . time();
         $startTime = date('YmdHis');
         $expire = date('YmdHis', strtotime('+15 minutes', strtotime($startTime)));
 
-        $vnp_OrderInfo = 'Thanh toan don hang StepStyle ' . $order->ma_don_hang;
-        $vnp_OrderType = 'billpayment';
-        $vnp_Amount = $amount * 100;
-        $vnp_Locale = 'vn';
-        $vnp_IpAddr = $request->ip() ?? '127.0.0.1';
-
         $inputData = [
             'vnp_Version'    => '2.1.0',
-            'vnp_TmnCode'    => $vnp_TmnCode,
-            'vnp_Amount'     => $vnp_Amount,
+            'vnp_TmnCode'    => $vnpTmnCode,
+            'vnp_Amount'     => $amount * 100,
             'vnp_Command'    => 'pay',
             'vnp_CreateDate' => $startTime,
             'vnp_CurrCode'   => 'VND',
-            'vnp_IpAddr'     => $vnp_IpAddr,
-            'vnp_Locale'     => $vnp_Locale,
-            'vnp_OrderInfo'  => $vnp_OrderInfo,
-            'vnp_OrderType'  => $vnp_OrderType,
-            'vnp_ReturnUrl'  => $vnp_Returnurl,
-            'vnp_TxnRef'     => $vnp_TxnRef,
+            'vnp_IpAddr'     => $request->ip() ?? '127.0.0.1',
+            'vnp_Locale'     => 'vn',
+            'vnp_OrderInfo'  => 'Thanh toan don hang StepStyle ' . $order->ma_don_hang,
+            'vnp_OrderType'  => 'billpayment',
+            'vnp_ReturnUrl'  => $vnpReturnUrl,
+            'vnp_TxnRef'     => $vnpTxnRef,
             'vnp_ExpireDate' => $expire,
         ];
 
         ksort($inputData);
         $query = '';
-        $i = 0;
         $hashdata = '';
+        $i = 0;
         foreach ($inputData as $key => $value) {
             if ($i === 1) {
                 $hashdata .= '&' . urlencode($key) . '=' . urlencode((string) $value);
@@ -486,13 +480,14 @@ class PaymentController extends Controller
             $query .= urlencode($key) . '=' . urlencode((string) $value) . '&';
         }
 
-        $vnp_Url = $vnp_Url . '?' . $query;
-        $vnpSecureHash = hash_hmac('sha512', $hashdata, $vnp_HashSecret);
-        $vnp_Url .= 'vnp_SecureHash=' . $vnpSecureHash;
+        $vnpSecureHash = hash_hmac('sha512', $hashdata, $vnpHashSecret);
+        $payUrl = $vnpUrl . '?' . $query . 'vnp_SecureHash=' . $vnpSecureHash;
+
+        self::storeCachedSession($sessionKey, $payUrl, $amount);
 
         return response()->json([
             'status' => 'success',
-            'payUrl' => $vnp_Url,
+            'payUrl' => $payUrl,
         ], 200);
     }
 
@@ -509,8 +504,8 @@ class PaymentController extends Controller
     public function vnpayCallback(Request $request)
     {
         $verification = $this->processVnpayVerification($request->query());
+        $frontendUrl = (string) config('payment.frontend_url');
 
-        $frontendUrl = rtrim((string) env('FRONTEND_URL', 'http://localhost:5173'), '/');
         $query = http_build_query(array_filter([
             'gateway'       => 'vnpay',
             'orderId'       => $verification['order_id'] ?? null,
@@ -533,8 +528,17 @@ class PaymentController extends Controller
             ];
         }
 
-        $vnp_TmnCode = env('VNPAY_TMN_CODE') ?: 'H0FXLGFO';
-        $vnp_HashSecret = env('VNPAY_HASH_SECRET') ?: 'IJVDDNUKRJBYDUZUQPYVQCJEIBMTNRRU';
+        $vnpTmnCode = (string) config('payment.vnpay.tmn_code', '');
+        $vnpHashSecret = (string) config('payment.vnpay.hash_secret', '');
+
+        if ($vnpTmnCode === '' || $vnpHashSecret === '') {
+            return [
+                'ok'              => false,
+                'rsp_code'        => '99',
+                'redirect_status' => 'invalid',
+                'message'         => 'Gateway not configured',
+            ];
+        }
 
         $inputData = [];
         foreach ($params as $key => $value) {
@@ -555,13 +559,10 @@ class PaymentController extends Controller
         foreach ($inputData as $key => $value) {
             $hashParts[] = urlencode($key) . '=' . urlencode($value);
         }
-        $hashData = implode('&', $hashParts);
-        $expectedHash = hash_hmac('sha512', $hashData, $vnp_HashSecret);
+        $expectedHash = hash_hmac('sha512', implode('&', $hashParts), $vnpHashSecret);
 
         if (!hash_equals(strtolower($expectedHash), strtolower($receivedHash))) {
-            Log::warning('VNPay callback/IPN signature verification failed', [
-                'vnp_TxnRef' => $params['vnp_TxnRef'] ?? null,
-            ]);
+            Log::warning('VNPay signature verification failed', ['vnp_TxnRef' => $params['vnp_TxnRef'] ?? null]);
 
             return [
                 'ok'              => false,
@@ -571,7 +572,7 @@ class PaymentController extends Controller
             ];
         }
 
-        if (($inputData['vnp_TmnCode'] ?? '') !== (string) $vnp_TmnCode) {
+        if (($inputData['vnp_TmnCode'] ?? '') !== $vnpTmnCode) {
             return [
                 'ok'              => false,
                 'rsp_code'        => '97',
@@ -657,7 +658,6 @@ class PaymentController extends Controller
                 ];
             }
 
-            // Chống xử lý lặp
             if ($payment->trang_thai_thanh_toan === 'SUCCESS') {
                 return [
                     'ok'              => true,
@@ -690,12 +690,12 @@ class PaymentController extends Controller
                     ];
                 }
 
-                $updateData = [
+                $payment->update([
                     'trang_thai_thanh_toan' => 'SUCCESS',
+                    'ma_giao_dich_cong'     => $transactionNo,
                     'ngay_thanh_toan'       => now(),
-                ];
-                self::assignPaymentTransactionColumns($updateData, $transactionNo);
-                $payment->update($updateData);
+                ]);
+                self::clearCachedPaymentSessions($orderId);
 
                 return [
                     'ok'              => true,
@@ -706,13 +706,12 @@ class PaymentController extends Controller
                 ];
             }
 
-            $updateData = [
-                'trang_thai_thanh_toan' => 'FAILED',
-            ];
+            $updateData = ['trang_thai_thanh_toan' => 'FAILED'];
             if ($transactionNo !== '' && $transactionNo !== '0') {
-                self::assignPaymentTransactionColumns($updateData, $transactionNo);
+                $updateData['ma_giao_dich_cong'] = $transactionNo;
             }
             $payment->update($updateData);
+            self::clearCachedPaymentSessions($orderId);
 
             return [
                 'ok'              => true,
@@ -724,46 +723,94 @@ class PaymentController extends Controller
         });
     }
 
-    public static function assignPaymentTransactionColumns(array &$payload, ?string $transactionId): void
+    /**
+     * Xác thực chủ đơn, kiểm tra trạng thái đơn và đúng phương thức thanh toán trước khi mở cổng MoMo/VNPay.
+     */
+    private function loadPayableOrder(Request $request, $orderID, int $expectedMethodId, string $gatewayName): array
     {
-        if (Schema::hasColumn('thanhtoan', 'ma_giao_dich_cong')) {
-            $payload['ma_giao_dich_cong'] = $transactionId;
-        }
-        if (Schema::hasColumn('thanhtoan', 'ma_giao_dich_thanh_cong')) {
-            $payload['ma_giao_dich_thanh_cong'] = $transactionId;
-        }
-    }
-
-    public static function readPaymentTransactionId(?Payment $payment): ?string
-    {
-        if (!$payment) {
-            return null;
+        [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
+        if ($authError) {
+            return [null, $authError];
         }
 
-        return $payment->ma_giao_dich_cong
-            ?? $payment->ma_giao_dich_thanh_cong
-            ?? null;
+        $order = Order::with('payment')->find($orderID);
+        if (!$order) {
+            return [null, response()->json(['message' => 'Khong tim thay don hang'], 404)];
+        }
+
+        if ($denied = $this->iamAuth->authorizeOwner($authUser, (int) $order->ma_nguoi_dung)) {
+            return [null, $denied];
+        }
+
+        if ($order->trang_thai_don_hang === 'CANCELLED') {
+            return [null, response()->json([
+                'status'  => 'error',
+                'message' => 'Không thể thanh toán cho đơn hàng đã bị hủy.',
+            ], 409)];
+        }
+
+        if (!$order->payment || (int) $order->payment->ma_phuong_thuc !== $expectedMethodId) {
+            return [null, response()->json([
+                'status'  => 'error',
+                'message' => "Đơn hàng này không sử dụng phương thức thanh toán {$gatewayName}.",
+            ], 422)];
+        }
+
+        if ($order->payment->trang_thai_thanh_toan === 'SUCCESS') {
+            return [null, response()->json([
+                'status'  => 'error',
+                'message' => 'Đơn hàng này đã được thanh toán thành công trước đó.',
+            ], 409)];
+        }
+
+        if ((int) round((float) $order->tong_thanh_toan) <= 0) {
+            return [null, response()->json([
+                'status'  => 'error',
+                'message' => 'Số tiền thanh toán của đơn hàng không hợp lệ.',
+            ], 422)];
+        }
+
+        return [$order, null];
     }
 
     private function isTransactionIdUsedByAnotherOrder(string $transactionId, int $orderId): bool
     {
-        $hasGatewayCol = Schema::hasColumn('thanhtoan', 'ma_giao_dich_cong');
-        $hasLegacyCol = Schema::hasColumn('thanhtoan', 'ma_giao_dich_thanh_cong');
-
-        if (!$hasGatewayCol && !$hasLegacyCol) {
-            return false;
-        }
-
         return DB::table('thanhtoan')
             ->where('ma_don_hang', '!=', $orderId)
-            ->where(function ($query) use ($transactionId, $hasGatewayCol, $hasLegacyCol) {
-                if ($hasGatewayCol) {
-                    $query->orWhere('ma_giao_dich_cong', $transactionId);
-                }
-                if ($hasLegacyCol) {
-                    $query->orWhere('ma_giao_dich_thanh_cong', $transactionId);
-                }
-            })
+            ->where('ma_giao_dich_cong', $transactionId)
             ->exists();
+    }
+
+    private static function sessionCacheKey(string $gateway, int $orderId): string
+    {
+        return "payment_session:{$gateway}:{$orderId}";
+    }
+
+    private static function getCachedSession(string $key): ?array
+    {
+        try {
+            $value = Cache::get($key);
+            return is_array($value) ? $value : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private static function storeCachedSession(string $key, string $payUrl, int $amount): void
+    {
+        try {
+            Cache::put($key, ['payUrl' => $payUrl, 'amount' => $amount], now()->addMinutes(10));
+        } catch (\Throwable $e) {
+            // Không chặn tạo phiên thanh toán nếu cache tạm lỗi
+        }
+    }
+
+    public static function clearCachedPaymentSessions(int $orderId): void
+    {
+        try {
+            Cache::forget(self::sessionCacheKey('momo', $orderId));
+            Cache::forget(self::sessionCacheKey('vnpay', $orderId));
+        } catch (\Throwable $e) {
+        }
     }
 }

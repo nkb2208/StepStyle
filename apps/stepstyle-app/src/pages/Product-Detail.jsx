@@ -4,6 +4,7 @@ import NavBar from "../layouts/NavBar";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import AllProduct from "./products/AllProduct";
 import StarRating from "../components/aftersales/StarRating";
+import ConfirmModal from "../components/aftersales/ConfirmModal";
 import { isCustomerLoggedIn, quickAddToCart, showToast } from "../utils/cartHelper";
 import { getMyOrders } from "../services/orderApiService";
 import {
@@ -58,6 +59,7 @@ function ProDuctDetail() {
     const [editStars, setEditStars] = useState(5);
     const [editContent, setEditContent] = useState("");
     const [savingReview, setSavingReview] = useState(false);
+    const [pendingDeleteReviewId, setPendingDeleteReviewId] = useState(null);
 
     // Tự động nhận diện tài khoản đang đăng nhập (ngầm) để hỗ trợ sửa/xóa đánh giá của chính chủ
     useEffect(() => {
@@ -147,9 +149,14 @@ function ProDuctDetail() {
         }
     };
 
-    const handleDeleteInlineReview = async (reviewId) => {
-        if (!currentUserId) return;
-        if (!window.confirm("Bạn chắc chắn muốn xóa đánh giá này?")) return;
+    const handleDeleteInlineReview = (reviewId) => {
+        if (!currentUserId || !reviewId) return;
+        setPendingDeleteReviewId(reviewId);
+    };
+
+    const executeDeleteInlineReview = async () => {
+        if (!currentUserId || !pendingDeleteReviewId) return;
+        const reviewId = pendingDeleteReviewId;
         setSavingReview(true);
         try {
             await deleteReview(reviewId, currentUserId);
@@ -160,6 +167,7 @@ function ProDuctDetail() {
             showToast(afterSalesErrorMessage(err).split("\n")[0], "error");
         } finally {
             setSavingReview(false);
+            setPendingDeleteReviewId(null);
         }
     };
 
@@ -772,6 +780,17 @@ function ProDuctDetail() {
                     </>
                 )}
             </div>
+
+            <ConfirmModal
+                open={Boolean(pendingDeleteReviewId)}
+                title="Xác nhận xóa đánh giá"
+                description="Bạn chắc chắn muốn xóa đánh giá này? Hành động này không thể hoàn tác."
+                confirmLabel="Xóa đánh giá"
+                tone="danger"
+                loading={savingReview}
+                onConfirm={executeDeleteInlineReview}
+                onCancel={() => setPendingDeleteReviewId(null)}
+            />
 
             <div className="mt-auto">
                 <Footer />

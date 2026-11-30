@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import Footer from '../layouts/Footer';
 import NavBar from '../layouts/NavBar';
 import StarRating from '../components/aftersales/StarRating';
+import ConfirmModal from '../components/aftersales/ConfirmModal';
 import { getMyOrders } from '../services/orderApiService';
 import { FALLBACK_PRODUCT_IMAGE } from '../services/storefrontProductService';
 import {
@@ -137,6 +138,10 @@ function AfterSales() {
   const [editRevStars, setEditRevStars] = useState(5);
   const [editRevContent, setEditRevContent] = useState('');
   const [savingRev, setSavingRev] = useState(false);
+
+  // Modal xác nhận hệ thống (hủy yêu cầu / xóa yêu cầu / xóa đánh giá)
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
 
   // Tự động tải danh sách đơn hàng của tài khoản đang đăng nhập
   useEffect(() => {
@@ -422,32 +427,26 @@ function AfterSales() {
     }
   };
 
-  const handleCancelRequest = async (req) => {
-    if (!window.confirm('Bạn chắc chắn muốn hủy yêu cầu hậu mãi này?')) return;
-    setBusyReqId(req.ma_yeu_cau);
-    try {
-      await cancelAfterSalesRequest(req.ma_yeu_cau, { userId: currentUserId, role: 'CUSTOMER' });
-      showToast('Đã hủy yêu cầu hậu mãi');
-      await loadRequests();
-    } catch (err) {
-      showToast(afterSalesErrorMessage(err).split('\n')[0], 'error');
-    } finally {
-      setBusyReqId(null);
-    }
+  const handleCancelRequest = (req) => {
+    setConfirmAction({
+      type: 'cancel_request',
+      target: req,
+      title: 'Xác nhận hủy yêu cầu hậu mãi',
+      description: 'Bạn chắc chắn muốn hủy yêu cầu hậu mãi này? Sau khi hủy, yêu cầu sẽ không được tiếp tục xử lý.',
+      confirmLabel: 'Hủy yêu cầu',
+      tone: 'warning',
+    });
   };
 
-  const handleDeleteRequest = async (req) => {
-    if (!window.confirm('Bạn chắc chắn muốn xóa yêu cầu hậu mãi này khỏi lịch sử?')) return;
-    setBusyReqId(req.ma_yeu_cau);
-    try {
-      await deleteAfterSalesRequest(req.ma_yeu_cau, { userId: currentUserId, role: 'CUSTOMER' });
-      showToast('Đã xóa yêu cầu hậu mãi');
-      await loadRequests();
-    } catch (err) {
-      showToast(afterSalesErrorMessage(err).split('\n')[0], 'error');
-    } finally {
-      setBusyReqId(null);
-    }
+  const handleDeleteRequest = (req) => {
+    setConfirmAction({
+      type: 'delete_request',
+      target: req,
+      title: 'Xác nhận xóa yêu cầu hậu mãi',
+      description: 'Bạn chắc chắn muốn xóa yêu cầu hậu mãi này khỏi lịch sử? Hành động này không thể hoàn tác.',
+      confirmLabel: 'Xóa yêu cầu',
+      tone: 'danger',
+    });
   };
 
   const handleSaveEditReview = async (e) => {
@@ -470,19 +469,46 @@ function AfterSales() {
     }
   };
 
-  const handleDeleteMyReview = async (rev) => {
-    if (!window.confirm('Bạn chắc chắn muốn xóa đánh giá này? Hành động này không thể hoàn tác.')) {
-      return;
-    }
-    setSavingRev(true);
+  const handleDeleteMyReview = (rev) => {
+    setConfirmAction({
+      type: 'delete_review',
+      target: rev,
+      title: 'Xác nhận xóa đánh giá',
+      description: 'Bạn chắc chắn muốn xóa đánh giá này? Hành động này không thể hoàn tác.',
+      confirmLabel: 'Xóa đánh giá',
+      tone: 'danger',
+    });
+  };
+
+  const executeConfirmAction = async () => {
+    if (!confirmAction) return;
+    const { type, target } = confirmAction;
+    setConfirmLoading(true);
     try {
-      await deleteReview(rev.ma_danh_gia, currentUserId);
-      showToast('Đã xóa đánh giá');
-      await loadMyReviews();
+      if (type === 'cancel_request') {
+        setBusyReqId(target.ma_yeu_cau);
+        await cancelAfterSalesRequest(target.ma_yeu_cau, { userId: currentUserId, role: 'CUSTOMER' });
+        showToast('Đã hủy yêu cầu hậu mãi');
+        await loadRequests();
+      } else if (type === 'delete_request') {
+        setBusyReqId(target.ma_yeu_cau);
+        await deleteAfterSalesRequest(target.ma_yeu_cau, { userId: currentUserId, role: 'CUSTOMER' });
+        showToast('Đã xóa yêu cầu hậu mãi');
+        await loadRequests();
+      } else if (type === 'delete_review') {
+        setSavingRev(true);
+        await deleteReview(target.ma_danh_gia, currentUserId);
+        showToast('Đã xóa đánh giá');
+        await loadMyReviews();
+      }
+      setConfirmAction(null);
     } catch (err) {
       showToast(afterSalesErrorMessage(err).split('\n')[0], 'error');
+      setConfirmAction(null);
     } finally {
+      setBusyReqId(null);
       setSavingRev(false);
+      setConfirmLoading(false);
     }
   };
 
@@ -1240,6 +1266,17 @@ function AfterSales() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(confirmAction)}
+        title={confirmAction?.title}
+        description={confirmAction?.description}
+        confirmLabel={confirmAction?.confirmLabel}
+        tone={confirmAction?.tone}
+        loading={confirmLoading}
+        onConfirm={executeConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+      />
 
       <Footer />
     </div>

@@ -151,7 +151,8 @@ export const updateActiveCartItem = async (variantId, newQty, extra = {}) => {
         return { status: "success", data: cart };
     }
 
-    return updateCartItem(null, variantId, newQty, extra);
+    // Backend chỉ lưu (ma_gio_hang, ma_bien_the, so_luong), không nhận kich_co/mau_sac
+    return updateCartItem(null, variantId, newQty);
 };
 
 export const removeActiveCartItem = async (variantId) => {
@@ -167,7 +168,8 @@ export const removeActiveCartItem = async (variantId) => {
 
 export const switchActiveCartVariant = async (oldVariantId, targetProduct, quantity, maxStock = 99) => {
     const newVariantId = Number(targetProduct.ma_bien_the);
-    const safeQty = Math.max(1, Math.min(Number(quantity) || 1, Math.max(1, Number(maxStock) || 1)));
+    const safeMaxStock = Math.max(1, Number(maxStock) || 1);
+    const safeQty = Math.max(1, Math.min(Number(quantity) || 1, safeMaxStock));
     saveVariantMetadata(targetProduct);
 
     if (Number(oldVariantId) === newVariantId) {
@@ -185,7 +187,7 @@ export const switchActiveCartVariant = async (oldVariantId, targetProduct, quant
         if (existingIdx >= 0) {
             const mergedQty = Math.min(
                 Number(remaining[existingIdx].so_luong || 0) + safeQty,
-                Math.max(1, Number(maxStock) || 99)
+                safeMaxStock
             );
             remaining[existingIdx] = {
                 ...remaining[existingIdx],
@@ -213,13 +215,25 @@ export const switchActiveCartVariant = async (oldVariantId, targetProduct, quant
         return { status: "success", data: { ma_gio_hang: "guest", items: remaining } };
     }
 
-    await addToCart(
-        null,
-        targetProduct.ma_san_pham || 1,
-        newVariantId,
-        safeQty,
-        targetProduct.don_gia
-    );
+    // Kiểm tra biến thể đích đã có trong giỏ server chưa để gộp số lượng hợp lệ theo tồn kho
+    const currentCartRes = await getMyCart();
+    const currentItems = currentCartRes?.data?.items || [];
+    const existingTarget = currentItems.find((i) => Number(i.ma_bien_the) === newVariantId);
+
+    if (existingTarget) {
+        const mergedQty = Math.min(Number(existingTarget.so_luong || 0) + safeQty, safeMaxStock);
+        await updateCartItem(null, newVariantId, mergedQty);
+    } else {
+        await addToCart(
+            null,
+            targetProduct.ma_san_pham || 1,
+            newVariantId,
+            safeQty,
+            targetProduct.don_gia
+        );
+    }
+
+    // Chỉ xóa biến thể cũ sau khi biến thể mới đã cập nhật thành công
     await removeCartItem(null, oldVariantId);
     return { status: "success" };
 };

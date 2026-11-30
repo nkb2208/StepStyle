@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import StarRating from '../../components/aftersales/StarRating';
+import ConfirmModal from '../../components/aftersales/ConfirmModal';
 import {
   ADMIN_NEXT_STATUSES,
   REQUEST_STATUSES,
@@ -44,6 +45,7 @@ export default function AdminAfterSales() {
   const [adminReply, setAdminReply] = useState('');
   const [modalError, setModalError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [adminConfirmAction, setAdminConfirmAction] = useState(null);
 
   // ── Reviews state (Read-only per DEC-13) ──
   const [reviews, setReviews] = useState([]);
@@ -162,36 +164,35 @@ export default function AdminAfterSales() {
     }
   };
 
-  const handleAdminCancel = async () => {
+  const handleAdminCancel = () => {
     if (!selectedReq) return;
-    if (!window.confirm(`Hủy yêu cầu hậu mãi #${selectedReq.ma_yeu_cau}?`)) return;
-    setSaving(true);
-    setModalError('');
-    try {
-      const updated = await cancelAfterSalesRequest(selectedReq.ma_yeu_cau, { role: 'ADMIN' });
-      setSelectedReq(updated);
-      setNextStatus('');
-      await refreshRequests();
-    } catch (err) {
-      setModalError(afterSalesErrorMessage(err));
-    } finally {
-      setSaving(false);
-    }
+    setAdminConfirmAction('cancel');
   };
 
-  const handleAdminDelete = async () => {
+  const handleAdminDelete = () => {
     if (!selectedReq) return;
-    if (!window.confirm(`Xóa vĩnh viễn yêu cầu hậu mãi #${selectedReq.ma_yeu_cau}?`)) return;
+    setAdminConfirmAction('delete');
+  };
+
+  const executeAdminConfirmAction = async () => {
+    if (!selectedReq || !adminConfirmAction) return;
     setSaving(true);
     setModalError('');
     try {
-      await deleteAfterSalesRequest(selectedReq.ma_yeu_cau, { role: 'ADMIN' });
-      setSelectedReq(null);
+      if (adminConfirmAction === 'cancel') {
+        const updated = await cancelAfterSalesRequest(selectedReq.ma_yeu_cau, { role: 'ADMIN' });
+        setSelectedReq(updated);
+        setNextStatus('');
+      } else if (adminConfirmAction === 'delete') {
+        await deleteAfterSalesRequest(selectedReq.ma_yeu_cau, { role: 'ADMIN' });
+        setSelectedReq(null);
+      }
       await refreshRequests();
     } catch (err) {
       setModalError(afterSalesErrorMessage(err));
     } finally {
       setSaving(false);
+      setAdminConfirmAction(null);
     }
   };
 
@@ -790,6 +791,26 @@ export default function AdminAfterSales() {
           </div>
         </div>
       )}
+      <ConfirmModal
+        open={Boolean(adminConfirmAction && selectedReq)}
+        title={
+          adminConfirmAction === 'delete'
+            ? 'Xác nhận xóa yêu cầu hậu mãi'
+            : 'Xác nhận hủy yêu cầu hậu mãi'
+        }
+        description={
+          selectedReq
+            ? adminConfirmAction === 'delete'
+              ? `Xóa vĩnh viễn yêu cầu hậu mãi #${selectedReq.ma_yeu_cau}? Hành động này không thể hoàn tác.`
+              : `Bạn chắc chắn muốn hủy yêu cầu hậu mãi #${selectedReq.ma_yeu_cau}?`
+            : ''
+        }
+        confirmLabel={adminConfirmAction === 'delete' ? 'Xóa vĩnh viễn' : 'Hủy yêu cầu'}
+        tone={adminConfirmAction === 'delete' ? 'danger' : 'warning'}
+        loading={saving}
+        onConfirm={executeAdminConfirmAction}
+        onCancel={() => setAdminConfirmAction(null)}
+      />
     </div>
   );
 }

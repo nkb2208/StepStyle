@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import Footer from "../layouts/Footer";
 import NavBar from "../layouts/NavBar";
@@ -28,12 +28,12 @@ const STATUS_TABS = [
     { key: "CANCELLED", label: "Đã hủy" },
 ];
 
+// Đồng nhất tên phương thức thanh toán với bảng phuongthucthanhtoan (1=COD, 2=VietQR, 3=MoMo, 4=VNPay)
 const getPaymentName = (methodId) => {
     if (methodId === 1) return "Thanh toán khi nhận hàng (COD)";
-    if (methodId === 2) return "Thẻ Tín dụng/Ghi nợ";
-    if (methodId === 3) return "Thanh toán qua Momo";
-    if (methodId === 4) return "Chuyển khoản ngân hàng";
-    if (methodId === 5) return "Thanh toán qua VNPAY";
+    if (methodId === 2) return "Chuyển khoản ngân hàng (VietQR)";
+    if (methodId === 3) return "Ví điện tử MoMo";
+    if (methodId === 4 || methodId === 5) return "VNPay QR / Thẻ ATM";
     return "Chưa xác định";
 };
 
@@ -73,6 +73,9 @@ function Order() {
     const [openOrderId, setOpenOrderId] = useState(null);
     const [busyOrderId, setBusyOrderId] = useState(null);
     const [confirmModalOrder, setConfirmModalOrder] = useState(null);
+    const [cancelModal, setCancelModal] = useState(null);
+    const cancelLockRef = useRef(false);
+    const cancelPrimaryBtnRef = useRef(null);
     const [customerUserId, setCustomerUserId] = useState(null);
     const [userReviews, setUserReviews] = useState([]);
     const [userRequests, setUserRequests] = useState([]);
@@ -172,17 +175,98 @@ function Order() {
         }
     };
 
-    const handleCancelOrder = async (orderId) => {
-        if (!window.confirm(`Bạn chắc chắn muốn hủy đơn ORDER-${orderId}?`)) return;
+    useEffect(() => {
+        if (!cancelModal) return;
+
+        const handleKeyDown = (e) => {
+            if (e.key === "Escape" && cancelModal.step !== "loading") {
+                setCancelModal(null);
+            }
+        };
+
+        window.addEventListener("keydown", handleKeyDown);
+        if (cancelPrimaryBtnRef.current) {
+            cancelPrimaryBtnRef.current.focus();
+        }
+
+        return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [cancelModal?.step, Boolean(cancelModal)]);
+
+    const handleOpenCancelModal = (order) => {
+        if (cancelLockRef.current) return;
+        setCancelModal({
+            order,
+            step: "confirm",
+            errorMessage: "",
+            canRetry: true,
+        });
+    };
+
+    const handleCloseCancelModal = () => {
+        if (cancelModal?.step === "loading" || cancelLockRef.current) {
+            return;
+        }
+        setCancelModal(null);
+    };
+
+    const handleConfirmCancelOrder = async () => {
+        if (!cancelModal?.order || cancelLockRef.current) return;
+
+        const targetOrder = cancelModal.order;
+        const orderId = targetOrder.ma_don_hang;
+
+        cancelLockRef.current = true;
+        setBusyOrderId(orderId);
+        setCancelModal({
+            order: targetOrder,
+            step: "loading",
+            errorMessage: "",
+            canRetry: false,
+        });
+
         try {
-            setBusyOrderId(orderId);
-            await cancelOrder(orderId);
-            showToast("Đã hủy đơn hàng thành công");
-            await loadOrders();
+            const res = await cancelOrder(orderId);
+            const updatedOrder = res?.data;
+
+            setOrders((prev) =>
+                prev.map((o) =>
+                    o.ma_don_hang === orderId
+                        ? {
+                              ...o,
+                              ...(updatedOrder || {}),
+                              trang_thai_don_hang: "CANCELLED",
+                          }
+                        : o
+                )
+            );
+
+            setCancelModal({
+                order: targetOrder,
+                step: "success",
+                errorMessage: "",
+                canRetry: false,
+            });
+
+            loadOrders();
         } catch (error) {
             console.error("Lỗi hủy đơn:", error);
-            showToast(error?.response?.data?.message || "Không thể hủy đơn hàng", "error");
+            const status = error?.response?.status;
+            const message =
+                error?.response?.data?.message ||
+                "Không thể hủy đơn hàng. Vui lòng thử lại sau.";
+
+            if (status === 409) {
+                loadOrders();
+            }
+
+            setCancelModal({
+                order: targetOrder,
+                step: "error",
+                errorMessage: message,
+                canRetry: status !== 409 && status !== 404,
+            });
         } finally {
+            cancelLockRef.current = false;
             setBusyOrderId(null);
         }
     };
@@ -591,7 +675,7 @@ function Order() {
                                                                 </button>
                                                             )}
 
-                                                        {order.payment?.ma_phuong_thuc === 5 &&
+                                                        {(order.payment?.ma_phuong_thuc === 4 || order.payment?.ma_phuong_thuc === 5) &&
                                                             order.payment?.trang_thai_thanh_toan !== "SUCCESS" && (
                                                                 <button
                                                                     type="button"
@@ -613,7 +697,7 @@ function Order() {
                                                             <button
                                                                 type="button"
                                                                 disabled={isBusy}
-                                                                onClick={() => handleCancelOrder(order.ma_don_hang)}
+                                                                onClick={() => handleOpenCancelModal(order)}
                                                                 className="cursor-pointer w-full font-bold p-3 bg-red-400 hover:bg-red-500 text-white text-sm sm:text-base rounded-xl disabled:opacity-50"
                                                             >
                                                                 {isBusy ? "Đang hủy..." : "Hủy đơn"}
@@ -630,6 +714,173 @@ function Order() {
                     )}
                 </div>
             </div>
+
+            {/* Modal xác nhận / xử lý / kết quả hủy đơn hàng */}
+            {cancelModal && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="cancel-order-modal-title"
+                    className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4 transition-opacity duration-200"
+                    onClick={handleCloseCancelModal}
+                >
+                    <div
+                        className="relative bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-xl border border-gray-100 transform transition-all duration-200"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        {cancelModal.step !== "loading" && (
+                            <button
+                                type="button"
+                                onClick={handleCloseCancelModal}
+                                aria-label="Đóng hộp thoại"
+                                className="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition cursor-pointer"
+                            >
+                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                            </button>
+                        )}
+
+                        {cancelModal.step === "confirm" && (
+                            <>
+                                <div className="flex items-start gap-3.5 pr-6">
+                                    <div className="w-11 h-11 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                                        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                                strokeWidth={2}
+                                                d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
+                                            />
+                                        </svg>
+                                    </div>
+                                    <div>
+                                        <h3 id="cancel-order-modal-title" className="text-lg font-bold text-gray-900">
+                                            Xác nhận hủy đơn hàng
+                                        </h3>
+                                        <p className="mt-1 text-sm text-gray-600 leading-relaxed">
+                                            Bạn có chắc chắn muốn hủy đơn hàng này không? Thao tác này không thể hoàn tác.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="mt-4 rounded-xl bg-gray-50 border border-gray-200/80 p-3.5 text-sm space-y-1.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-gray-500">Mã đơn hàng</span>
+                                        <span className="font-bold text-gray-900">
+                                            ORDER-{cancelModal.order.ma_don_hang}
+                                        </span>
+                                    </div>
+                                    {cancelModal.order.tong_thanh_toan !== undefined &&
+                                        cancelModal.order.tong_thanh_toan !== null && (
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-gray-500">Tổng giá trị</span>
+                                                <span className="font-bold text-orange-500">
+                                                    {Number(cancelModal.order.tong_thanh_toan).toLocaleString("vi-VN")} đ
+                                                </span>
+                                            </div>
+                                        )}
+                                </div>
+
+                                <div className="mt-6 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
+                                    <button
+                                        ref={cancelPrimaryBtnRef}
+                                        type="button"
+                                        onClick={handleCloseCancelModal}
+                                        className="px-4 py-2.5 rounded-xl border border-gray-300 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer"
+                                    >
+                                        Quay lại
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleConfirmCancelOrder}
+                                        className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold transition cursor-pointer"
+                                    >
+                                        Xác nhận hủy
+                                    </button>
+                                </div>
+                            </>
+                        )}
+
+                        {cancelModal.step === "loading" && (
+                            <div className="py-6 flex flex-col items-center text-center">
+                                <span
+                                    className="inline-block h-10 w-10 animate-spin rounded-full border-4 border-orange-500 border-t-transparent"
+                                    aria-hidden="true"
+                                />
+                                <h3 id="cancel-order-modal-title" className="mt-4 text-base font-bold text-gray-900">
+                                    Đang hủy đơn hàng...
+                                </h3>
+                                <p className="mt-1 text-xs sm:text-sm text-gray-500">
+                                    Vui lòng đợi trong giây lát, không đóng cửa sổ này.
+                                </p>
+                            </div>
+                        )}
+
+                        {cancelModal.step === "success" && (
+                            <div className="py-2 flex flex-col items-center text-center">
+                                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
+                                    <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                                    </svg>
+                                </div>
+                                <h3 id="cancel-order-modal-title" className="mt-3.5 text-lg font-bold text-gray-900">
+                                    Hủy đơn hàng thành công
+                                </h3>
+                                <p className="mt-1.5 text-sm text-gray-600">
+                                    Đơn hàng của bạn đã được hủy thành công.
+                                </p>
+                                <p className="mt-1 text-xs font-semibold text-gray-400">
+                                    ORDER-{cancelModal.order.ma_don_hang}
+                                </p>
+                                <button
+                                    ref={cancelPrimaryBtnRef}
+                                    type="button"
+                                    onClick={handleCloseCancelModal}
+                                    className="mt-6 w-full sm:w-auto px-8 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold transition cursor-pointer"
+                                >
+                                    Đóng
+                                </button>
+                            </div>
+                        )}
+
+                        {cancelModal.step === "error" && (
+                            <div className="py-2 flex flex-col items-center text-center">
+                                <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center">
+                                    <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                    </svg>
+                                </div>
+                                <h3 id="cancel-order-modal-title" className="mt-3.5 text-lg font-bold text-gray-900">
+                                    Không thể hủy đơn hàng
+                                </h3>
+                                <p className="mt-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5 w-full">
+                                    {cancelModal.errorMessage}
+                                </p>
+                                <div className="mt-6 flex flex-col-reverse sm:flex-row justify-center gap-2.5 w-full">
+                                    <button
+                                        ref={cancelPrimaryBtnRef}
+                                        type="button"
+                                        onClick={handleCloseCancelModal}
+                                        className="px-5 py-2.5 rounded-xl border border-gray-300 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer"
+                                    >
+                                        Đóng
+                                    </button>
+                                    {cancelModal.canRetry && (
+                                        <button
+                                            type="button"
+                                            onClick={handleConfirmCancelOrder}
+                                            className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold transition cursor-pointer"
+                                        >
+                                            Thử lại
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
 
             {/* Shopee-style Confirm Received Modal */}
             {confirmModalOrder && (

@@ -5,9 +5,9 @@ namespace App\OpenApi;
 use OpenApi\Attributes as OA;
 
 #[OA\Info(
-    version: '1.0.0',
+    version: '1.1.0',
     title: 'StepStyle Order & Payment Service API',
-    description: 'Tài liệu OpenAPI cho dịch vụ Giỏ hàng, Đặt hàng, Thanh toán (MoMo / VNPay) và Quản trị đơn hàng của StepStyle. Nhấn nút **Authorize** ở góc trên bên phải và dán JWT Access Token (lấy từ Auth Service `/api/auth/login`) để chạy thử trực tiếp các API cần đăng nhập.'
+    description: 'Tài liệu OpenAPI cho dịch vụ Giỏ hàng, Đặt hàng, Thanh toán (COD / VietQR / MoMo / VNPay) và Xác minh mua hàng của StepStyle. Nhấn nút **Authorize** ở góc trên bên phải và dán JWT Access Token (lấy từ Auth Service `/api/auth/login`) để chạy thử trực tiếp các API cần đăng nhập.'
 )]
 #[OA\Server(url: 'http://localhost:8000', description: 'Docker / Localhost (8000)')]
 #[OA\Server(url: 'http://127.0.0.1:8000', description: 'Local Artisan Serve (127.0.0.1:8000)')]
@@ -23,12 +23,11 @@ use OpenApi\Attributes as OA;
     type: 'apiKey',
     in: 'header',
     name: 'X-Internal-Api-Key',
-    description: 'Khóa nội bộ (nếu cấu hình INTERNAL_API_KEY) dùng cho giao tiếp giữa các microservice.'
+    description: 'Khóa nội bộ BẮT BUỘC (khớp biến môi trường INTERNAL_API_KEY) dùng cho giao tiếp giữa các microservice.'
 )]
 #[OA\Tag(name: 'Cart', description: 'Quản lý giỏ hàng (CartController)')]
 #[OA\Tag(name: 'Orders', description: 'Vòng đời đơn hàng khách hàng (OrderController)')]
 #[OA\Tag(name: 'Payments', description: 'Thanh toán MoMo / VNPay & Callback/IPN (PaymentController)')]
-#[OA\Tag(name: 'Admin Orders', description: 'Quản lý đơn hàng dành cho Staff / Admin (AdminOrderController)')]
 #[OA\Tag(name: 'Internal', description: 'API nội bộ cho các microservice khác (after-sales-service...)')]
 final class OrderServiceApiSpec
 {
@@ -94,7 +93,7 @@ final class OrderServiceApiSpec
     #[OA\Put(
         path: '/api/cart/update',
         tags: ['Cart'],
-        summary: 'Cập nhật số lượng / phân loại sản phẩm trong giỏ hàng',
+        summary: 'Cập nhật số lượng sản phẩm trong giỏ hàng (có khóa dòng chống ghi đè đồng thời)',
         security: [['bearerAuth' => []]],
         requestBody: new OA\RequestBody(
             required: true,
@@ -104,8 +103,6 @@ final class OrderServiceApiSpec
                     new OA\Property(property: 'ma_nguoi_dung', type: 'integer', nullable: true, example: 1),
                     new OA\Property(property: 'ma_bien_the', type: 'integer', example: 1),
                     new OA\Property(property: 'so_luong', type: 'integer', minimum: 1, example: 2),
-                    new OA\Property(property: 'kich_co', type: 'string', nullable: true, example: '41'),
-                    new OA\Property(property: 'mau_sac', type: 'string', nullable: true, example: 'Trắng'),
                 ]
             )
         ),
@@ -156,8 +153,8 @@ final class OrderServiceApiSpec
             new OA\Parameter(
                 name: 'Idempotency-Key',
                 in: 'header',
-                required: false,
-                description: 'UUID chống tạo đơn trùng khi nhấn đặt hàng nhiều lần (8-100 ký tự).',
+                required: true,
+                description: 'UUID BẮT BUỘC chống tạo đơn trùng khi nhấn đặt hàng nhiều lần (8-100 ký tự, chỉ gồm chữ, số, -, _, .).',
                 schema: new OA\Schema(type: 'string', example: '550e8400-e29b-41d4-a716-446655440000')
             ),
         ],
@@ -170,7 +167,7 @@ final class OrderServiceApiSpec
                     new OA\Property(property: 'ten_nguoi_nhan', type: 'string', example: 'Nguyễn Văn A'),
                     new OA\Property(property: 'so_dien_thoai_nhan', type: 'string', example: '0901234567'),
                     new OA\Property(property: 'dia_chi_giao_hang', type: 'string', example: '123 Nguyễn Huệ, Q.1, TP.HCM'),
-                    new OA\Property(property: 'ma_phuong_thuc', type: 'integer', example: 1, description: '1=COD, 2=VietQR, 3=MoMo, 4=VNPay'),
+                    new OA\Property(property: 'ma_phuong_thuc', type: 'integer', example: 1, description: '1=COD, 2=Chuyển khoản ngân hàng (VietQR), 3=MoMo, 4=VNPay'),
                     new OA\Property(property: 'code_giam_gia', type: 'string', nullable: true, example: null),
                     new OA\Property(property: 'ghi_chu', type: 'string', nullable: true, example: 'Giao giờ hành chính'),
                     new OA\Property(
@@ -188,11 +185,11 @@ final class OrderServiceApiSpec
             )
         ),
         responses: [
-            new OA\Response(response: 200, description: 'Đặt hàng thành công'),
+            new OA\Response(response: 200, description: 'Đặt hàng thành công (hoặc trả lại đơn đã tạo nếu trùng Idempotency-Key & cùng nội dung)'),
             new OA\Response(response: 401, description: 'Chưa đăng nhập'),
             new OA\Response(response: 403, description: 'Không có quyền đặt hàng thay người khác'),
-            new OA\Response(response: 409, description: 'Không đủ tồn kho hoặc voucher hết lượt'),
-            new OA\Response(response: 422, description: 'Dữ liệu đầu vào hoặc voucher không hợp lệ'),
+            new OA\Response(response: 409, description: 'Idempotency-Key trùng nhưng khác nội dung đặt hàng, không đủ tồn kho hoặc voucher hết lượt'),
+            new OA\Response(response: 422, description: 'Thiếu/sai định dạng Idempotency-Key, dữ liệu đầu vào hoặc voucher không hợp lệ'),
         ]
     )]
     public function checkout(): void {}
@@ -269,7 +266,7 @@ final class OrderServiceApiSpec
             new OA\Parameter(name: 'orderId', in: 'path', required: true, schema: new OA\Schema(type: 'integer', example: 2003)),
         ],
         responses: [
-            new OA\Response(response: 200, description: 'Chuyển đơn sang DELIVERED và cập nhật thanh toán SUCCESS'),
+            new OA\Response(response: 200, description: 'Chuyển đơn sang DELIVERED (chỉ tự động cập nhật thanh toán SUCCESS đối với đơn COD)'),
             new OA\Response(response: 401, description: 'Chưa đăng nhập'),
             new OA\Response(response: 403, description: 'Không phải chủ đơn'),
             new OA\Response(response: 404, description: 'Không tìm thấy đơn hàng'),
@@ -322,6 +319,8 @@ final class OrderServiceApiSpec
             new OA\Response(response: 403, description: 'Không phải chủ đơn'),
             new OA\Response(response: 404, description: 'Không tìm thấy đơn hàng'),
             new OA\Response(response: 409, description: 'Đơn đã hủy hoặc đã thanh toán thành công'),
+            new OA\Response(response: 422, description: 'Đơn hàng không sử dụng phương thức thanh toán MoMo (ma_phuong_thuc != 3)'),
+            new OA\Response(response: 500, description: 'Chưa cấu hình thông số MoMo trên máy chủ'),
         ]
     )]
     public function paymentMomo(): void {}
@@ -398,6 +397,8 @@ final class OrderServiceApiSpec
             new OA\Response(response: 403, description: 'Không phải chủ đơn'),
             new OA\Response(response: 404, description: 'Không tìm thấy đơn hàng'),
             new OA\Response(response: 409, description: 'Đơn đã hủy hoặc đã thanh toán thành công'),
+            new OA\Response(response: 422, description: 'Đơn hàng không sử dụng phương thức thanh toán VNPay (ma_phuong_thuc != 4)'),
+            new OA\Response(response: 500, description: 'Chưa cấu hình thông số VNPay trên máy chủ'),
         ]
     )]
     public function paymentVnpay(): void {}
@@ -440,96 +441,6 @@ final class OrderServiceApiSpec
     public function vnpayCallback(): void {}
 
     // =========================================================================
-    // ADMIN ORDERS (AdminOrderController)
-    // =========================================================================
-
-    #[OA\Get(
-        path: '/api/admin/orders',
-        tags: ['Admin Orders'],
-        summary: 'Lấy toàn bộ danh sách đơn hàng (chỉ ADMIN / STAFF)',
-        security: [['bearerAuth' => []]],
-        parameters: [
-            new OA\Parameter(
-                name: 'status',
-                in: 'query',
-                required: false,
-                description: 'Lọc theo trạng thái đơn hàng',
-                schema: new OA\Schema(type: 'string', enum: ['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'])
-            ),
-        ],
-        responses: [
-            new OA\Response(response: 200, description: 'Danh sách toàn bộ đơn hàng'),
-            new OA\Response(response: 401, description: 'Chưa đăng nhập'),
-            new OA\Response(response: 403, description: 'Yêu cầu quyền ADMIN hoặc STAFF'),
-        ]
-    )]
-    public function getAllOrders(): void {}
-
-    #[OA\Put(
-        path: '/api/admin/orders/{orderId}/status',
-        tags: ['Admin Orders'],
-        summary: 'Cập nhật trạng thái đơn hàng (chỉ ADMIN / STAFF)',
-        security: [['bearerAuth' => []]],
-        parameters: [
-            new OA\Parameter(name: 'orderId', in: 'path', required: true, schema: new OA\Schema(type: 'integer', example: 2003)),
-        ],
-        requestBody: new OA\RequestBody(
-            required: true,
-            content: new OA\JsonContent(
-                required: ['trang_thai_don_hang'],
-                properties: [
-                    new OA\Property(
-                        property: 'trang_thai_don_hang',
-                        type: 'string',
-                        enum: ['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'],
-                        example: 'SHIPPED'
-                    ),
-                ]
-            )
-        ),
-        responses: [
-            new OA\Response(response: 200, description: 'Cập nhật trạng thái đơn hàng thành công'),
-            new OA\Response(response: 401, description: 'Chưa đăng nhập'),
-            new OA\Response(response: 403, description: 'Yêu cầu quyền ADMIN hoặc STAFF'),
-            new OA\Response(response: 404, description: 'Không tìm thấy đơn hàng'),
-            new OA\Response(response: 409, description: 'Không thể thay đổi trạng thái đơn đã hủy'),
-        ]
-    )]
-    public function updateOrderStatus(): void {}
-
-    #[OA\Put(
-        path: '/api/admin/orders/{orderId}/payment',
-        tags: ['Admin Orders'],
-        summary: 'Cập nhật trạng thái thanh toán của đơn hàng (chỉ ADMIN / STAFF)',
-        security: [['bearerAuth' => []]],
-        parameters: [
-            new OA\Parameter(name: 'orderId', in: 'path', required: true, schema: new OA\Schema(type: 'integer', example: 2003)),
-        ],
-        requestBody: new OA\RequestBody(
-            required: true,
-            content: new OA\JsonContent(
-                required: ['trang_thai_thanh_toan'],
-                properties: [
-                    new OA\Property(
-                        property: 'trang_thai_thanh_toan',
-                        type: 'string',
-                        enum: ['PENDING', 'SUCCESS', 'FAILED', 'REFUNDED'],
-                        example: 'SUCCESS'
-                    ),
-                    new OA\Property(property: 'ma_giao_dich_cong', type: 'string', nullable: true, example: 'ADMIN_CONFIRM_001'),
-                ]
-            )
-        ),
-        responses: [
-            new OA\Response(response: 200, description: 'Cập nhật thanh toán thành công'),
-            new OA\Response(response: 401, description: 'Chưa đăng nhập'),
-            new OA\Response(response: 403, description: 'Yêu cầu quyền ADMIN hoặc STAFF'),
-            new OA\Response(response: 404, description: 'Không tìm thấy bản ghi thanh toán'),
-        ]
-    )]
-    public function updatePaymentStatus(): void {}
-
-    // =========================================================================
     // INTERNAL (OrderController)
     // =========================================================================
 
@@ -547,8 +458,9 @@ final class OrderServiceApiSpec
         ],
         responses: [
             new OA\Response(response: 200, description: 'Kết quả xác minh (eligible, reason_code, checks, order)'),
-            new OA\Response(response: 401, description: 'Internal API key không hợp lệ'),
+            new OA\Response(response: 401, description: 'Thiếu hoặc sai Header X-Internal-Api-Key'),
             new OA\Response(response: 404, description: 'Không tìm thấy đơn hàng'),
+            new OA\Response(response: 503, description: 'INTERNAL_API_KEY chưa được cấu hình trên máy chủ'),
         ]
     )]
     public function verifyPurchase(): void {}

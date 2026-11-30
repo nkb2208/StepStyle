@@ -106,9 +106,9 @@ export const productApiClient = createClient(
   import.meta.env.VITE_PRODUCT_API_URL || 'http://localhost:4008'
 );
 
-// Order Management Service (FastAPI) on /api/v1
+// Order Management Service (FastAPI - riêng phía Admin) on /api/v1
 export const orderApiClient = createClient(
-  import.meta.env.VITE_ORDER_API_URL || 'http://localhost:4007/api/v1'
+  import.meta.env.VITE_ADMIN_ORDER_API_URL || 'http://localhost:4007/api/v1'
 );
 
 // Auth Service User Management on /api/users (port 4000)

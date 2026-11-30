@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import Footer from '../layouts/Footer';
 import NavBar from '../layouts/NavBar';
 import StarRating from '../components/aftersales/StarRating';
+import ConfirmModal from '../components/aftersales/ConfirmModal';
 import { getMyOrders } from '../services/orderApiService';
 import { FALLBACK_PRODUCT_IMAGE } from '../services/storefrontProductService';
 import {
@@ -71,6 +72,7 @@ function Rating() {
   const [loadingReviews, setLoadingReviews] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -307,11 +309,13 @@ function Rating() {
     }
   };
 
-  const handleDeleteReview = async () => {
+  const handleDeleteReview = () => {
     if (!existingReview || !currentUserId) return;
-    if (!window.confirm('Bạn chắc chắn muốn xóa đánh giá này? Hành động này không thể hoàn tác.')) {
-      return;
-    }
+    setDeleteConfirmOpen(true);
+  };
+
+  const executeDeleteReview = async () => {
+    if (!existingReview || !currentUserId) return;
     setErrorMsg('');
     setSuccessMsg('');
     setDeleting(true);
@@ -328,6 +332,7 @@ function Rating() {
       showToast(msg.split('\n')[0], 'error');
     } finally {
       setDeleting(false);
+      setDeleteConfirmOpen(false);
     }
   };
 
@@ -818,6 +823,17 @@ function Rating() {
           </>
         )}
       </div>
+
+      <ConfirmModal
+        open={deleteConfirmOpen}
+        title="Xác nhận xóa đánh giá"
+        description="Bạn chắc chắn muốn xóa đánh giá này? Hành động này không thể hoàn tác."
+        confirmLabel="Xóa đánh giá"
+        tone="danger"
+        loading={deleting}
+        onConfirm={executeDeleteReview}
+        onCancel={() => setDeleteConfirmOpen(false)}
+      />
 
       <Footer />
     </div>

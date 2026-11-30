@@ -67,7 +67,6 @@ class DemoDataSeeder extends Seeder
             ['ma_phuong_thuc' => 2, 'ten_phuong_thuc' => 'Chuyển khoản ngân hàng (VietQR)', 'mo_ta' => 'Chuyển khoản nhanh qua mã QR ngân hàng', 'kich_hoat' => 1],
             ['ma_phuong_thuc' => 3, 'ten_phuong_thuc' => 'Ví điện tử MoMo', 'mo_ta' => 'Thanh toán qua ví MoMo', 'kich_hoat' => 1],
             ['ma_phuong_thuc' => 4, 'ten_phuong_thuc' => 'VNPay QR / Thẻ ATM', 'mo_ta' => 'Thanh toán qua cổng VNPay', 'kich_hoat' => 1],
-            ['ma_phuong_thuc' => 5, 'ten_phuong_thuc' => 'Thanh toán qua VNPAY', 'mo_ta' => 'Thanh toán qua cổng VNPAY', 'kich_hoat' => 1],
         ]);
 
         // 2. Dữ liệu mẫu sản phẩm (5 sản phẩm sẵn + 5 sản phẩm mới = 10 sản phẩm)

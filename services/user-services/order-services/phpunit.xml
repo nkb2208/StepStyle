@@ -32,5 +32,14 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="INTERNAL_API_KEY" value="test-internal-api-key"/>
+        <env name="MOMO_ENDPOINT" value="https://test-payment.momo.vn/v2/gateway/api/create"/>
+        <env name="MOMO_PARTNER_CODE" value="MOMOBKUN20180529"/>
+        <env name="MOMO_ACCESS_KEY" value="klm05TvNBzhg7h7j"/>
+        <env name="MOMO_SECRET_KEY" value="at67qH6mk8w5Y1nAyMoYKMWACiEi2bsa"/>
+        <env name="MOMO_VERIFY_SSL" value="true"/>
+        <env name="VNPAY_URL" value="https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"/>
+        <env name="VNPAY_TMN_CODE" value="H0FXLGFO"/>
+        <env name="VNPAY_HASH_SECRET" value="IJVDDNUKRJBYDUZUQPYVQCJEIBMTNRRU"/>
     </php>
 </phpunit>
