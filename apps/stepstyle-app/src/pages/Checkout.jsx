@@ -9,7 +9,7 @@ import { getMembership, getProfile as getLoyaltyProfile, listAddresses } from ".
 import { clearGuestCart, isCustomerLoggedIn, loadActiveCart, showToast } from "../utils/cartHelper";
 
 const DEFAULT_BASE_SHIPPING_FEE = 35000;
-const DEFAULT_FREE_SHIPPING_THRESHOLD = 500000;
+const DEFAULT_FREE_SHIPPING_THRESHOLD = 3000000;
 
 const DEFAULT_PAYMENT_OPTIONS = [
     { code: 'cod', name: 'Thanh toán khi nhận hàng (COD)', description: null },
@@ -43,7 +43,16 @@ const getStoredMeta = (ma_bien_the) => {
     };
 };
 
-function CustomerInfo({ info, setInfo }) {
+function CustomerInfo({
+    info,
+    setInfo,
+    shippingPartners,
+    shippingPartnerCode,
+    setShippingPartnerCode,
+    shippingFee,
+    freeShippingThreshold,
+    settingsLoaded,
+}) {
     const navigate = useNavigate();
     const [errors, setErrors] = useState({});
 
@@ -66,6 +75,9 @@ function CustomerInfo({ info, setInfo }) {
         }
         if (!info.dia_chi_giao_hang || !info.dia_chi_giao_hang.trim()) {
             newErrors.dia_chi_giao_hang = "Vui lòng nhập địa chỉ giao hàng";
+        }
+        if (settingsLoaded && shippingPartners.length === 0) {
+            newErrors.shipping_partner = "Hiện chưa có đối tác vận chuyển nào đang hoạt động. Vui lòng thử lại sau.";
         }
 
         if (Object.keys(newErrors).length > 0) {
@@ -136,18 +148,96 @@ function CustomerInfo({ info, setInfo }) {
                     </select>
                 </div>
 
+                <div className="mt-5 pt-4 border-t border-gray-100">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-bold">Đơn vị vận chuyển</p>
+                        {freeShippingThreshold > 0 && (
+                            <span className="text-xs text-emerald-600 font-medium">
+                                Miễn phí vận chuyển cho đơn từ {freeShippingThreshold.toLocaleString('vi-VN')} đ
+                            </span>
+                        )}
+                    </div>
+
+                    {!settingsLoaded ? (
+                        <p className="mt-2 text-xs text-gray-500">Đang tải danh sách đơn vị vận chuyển...</p>
+                    ) : shippingPartners.length === 0 ? (
+                        <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs sm:text-sm text-amber-800">
+                            Hiện chưa có đối tác vận chuyển nào đang được bật. Vui lòng quay lại sau.
+                        </div>
+                    ) : (
+                        <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {shippingPartners.map((partner) => {
+                                const selected = shippingPartnerCode === partner.code;
+                                return (
+                                    <label
+                                        key={partner.code}
+                                        htmlFor={`ship-${partner.code}`}
+                                        className={`flex items-start justify-between gap-2.5 rounded-xl p-3 cursor-pointer transition ${
+                                            selected
+                                                ? 'border border-orange-400 bg-white'
+                                                : 'border border-gray-500 bg-white'
+                                        }`}
+                                    >
+                                        <div className="flex items-start gap-2.5 min-w-0">
+                                            <input
+                                                type="radio"
+                                                name="shipping_partner"
+                                                id={`ship-${partner.code}`}
+                                                checked={selected}
+                                                onChange={() => {
+                                                    setShippingPartnerCode(partner.code);
+                                                    if (errors.shipping_partner) {
+                                                        setErrors(prev => ({ ...prev, shipping_partner: null }));
+                                                    }
+                                                }}
+                                                className="mt-1 accent-orange-500"
+                                            />
+                                            <div className="min-w-0">
+                                                <p className="font-bold">{partner.name}</p>
+                                                {partner.description && (
+                                                    <p className="text-xs">{partner.description}</p>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <span
+                                            className={`shrink-0 text-xs font-bold ${
+                                                shippingFee === 0 ? 'text-emerald-600' : 'text-black'
+                                            }`}
+                                        >
+                                            {shippingFee === 0 ? 'Miễn phí' : `${shippingFee.toLocaleString('vi-VN')} đ`}
+                                        </span>
+                                    </label>
+                                );
+                            })}
+                        </div>
+                    )}
+                    {errors.shipping_partner && (
+                        <p className="text-red-500 text-xs mt-1.5">{errors.shipping_partner}</p>
+                    )}
+                </div>
+
                 <div className="mt-4">
                     <label className="text-xs" htmlFor="">Ghi chú(Tùy chọn)</label> <br />
                     <textarea value={info.ghi_chu} onChange={e => setInfo({...info, ghi_chu: e.target.value})} className="mt-1 border border-gray-300 focus:border-orange-400 rounded-xl w-full p-2.5 text-xs sm:text-sm h-20 outline-none" placeholder="Yêu cầu đặc biệt..."></textarea>
                 </div>
 
-                <button type="submit" className="mt-4 p-3 bg-orange-400 hover:bg-orange-500 rounded-xl text-white font-bold flex justify-center items-center w-full">Tiếp tục</button>
+                <button
+                    type="submit"
+                    disabled={settingsLoaded && shippingPartners.length === 0}
+                    className={`mt-4 p-3 rounded-xl text-white font-bold flex justify-center items-center w-full transition ${
+                        settingsLoaded && shippingPartners.length === 0
+                            ? 'bg-gray-300 cursor-not-allowed'
+                            : 'bg-orange-400 hover:bg-orange-500 cursor-pointer'
+                    }`}
+                >
+                    Tiếp tục
+                </button>
             </form>
         </>
     );
 }
 
-function Purchase({ info, paymentMethod, setPaymentMethod, paymentOptions }) {
+function Purchase({ info, paymentMethod, setPaymentMethod, paymentOptions, shippingPartnerCode }) {
     const navigate = useNavigate();
     const handleToGoCheckOut = () =>{
         const token = localStorage.getItem('token');
@@ -156,7 +246,7 @@ function Purchase({ info, paymentMethod, setPaymentMethod, paymentOptions }) {
         if(!token || !user){
             sessionStorage.setItem(
                 'pending_checkout_state',
-                JSON.stringify({ info, paymentMethod })
+                JSON.stringify({ info, paymentMethod, shippingPartnerCode })
             );
             sessionStorage.setItem('post_login_redirect', '/checkout/confirm');
             showToast('Bạn cần đăng nhập trước khi thanh toán', 'error');
@@ -202,8 +292,27 @@ function Purchase({ info, paymentMethod, setPaymentMethod, paymentOptions }) {
     );
 }
 
-function Confirmation({ info, paymentMethod, paymentOptions, cartItems, hasMissingPrice, handleCheckout, isSubmitting, checkoutError }) {
+function Confirmation({
+    info,
+    paymentMethod,
+    paymentOptions,
+    selectedShippingPartner,
+    hasNoShippingPartner,
+    shippingFee,
+    cartItems,
+    hasMissingPrice,
+    handleCheckout,
+    isSubmitting,
+    checkoutError,
+}) {
     const paymentName = paymentOptions.find(option => option.code === paymentMethod)?.name || '';
+    const shippingLabel = selectedShippingPartner
+        ? selectedShippingPartner.description
+            ? `${selectedShippingPartner.name} (${selectedShippingPartner.description})`
+            : selectedShippingPartner.name
+        : 'Chưa có đối tác vận chuyển đang bật';
+    const isBlocked = isSubmitting || hasMissingPrice || hasNoShippingPartner;
+
     return(
         <>
             <p className="font-bold">Xác nhận đơn hàng</p>
@@ -231,10 +340,31 @@ function Confirmation({ info, paymentMethod, paymentOptions, cartItems, hasMissi
                     <p className="font-bold text-left sm:text-right">{info.ten_nguoi_nhan} - {info.so_dien_thoai_nhan}<br/>{info.dia_chi_giao_hang || "Chưa nhập địa chỉ"}</p>
                 </div>
 
+                <div className="mt-4 border-b border-gray-200 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-sm sm:text-base">
+                    <p className="text-gray-500">Đơn vị vận chuyển</p>
+                    <div className="text-left sm:text-right">
+                        <p className={`font-bold ${hasNoShippingPartner ? 'text-amber-600' : 'text-gray-900'}`}>
+                            {shippingLabel}
+                        </p>
+                        <p className={`text-xs font-semibold ${shippingFee === 0 ? 'text-emerald-600' : 'text-orange-500'}`}>
+                            Phí vận chuyển: {shippingFee === 0 ? 'Miễn phí' : `${shippingFee.toLocaleString('vi-VN')} đ`}
+                        </p>
+                    </div>
+                </div>
+
                 <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-sm sm:text-base">
                     <p className="text-gray-500">Thanh toán</p>
                     <p className="font-bold">{paymentName}</p>
                 </div>
+
+                {hasNoShippingPartner && (
+                    <div
+                        role="alert"
+                        className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+                    >
+                        Hiện chưa có đơn vị vận chuyển nào đang hoạt động theo cấu hình hệ thống. Vui lòng thử lại sau.
+                    </div>
+                )}
 
                 {hasMissingPrice && (
                     <div
@@ -269,10 +399,10 @@ function Confirmation({ info, paymentMethod, paymentOptions, cartItems, hasMissi
                     <button
                         type="button"
                         onClick={handleCheckout}
-                        disabled={isSubmitting || hasMissingPrice}
+                        disabled={isBlocked}
                         aria-busy={isSubmitting}
                         className={`w-full sm:w-1/2 flex items-center justify-center gap-2 p-3 rounded-xl text-white font-bold transition ${
-                            isSubmitting || hasMissingPrice
+                            isBlocked
                                 ? 'bg-orange-300 cursor-not-allowed'
                                 : 'bg-orange-400 hover:bg-orange-500 cursor-pointer'
                         }`}
@@ -330,6 +460,14 @@ function CheckOut(){
     const [products, setProducts] = useState([]);
     const [membership, setMembership] = useState(null);
     const [storeSettings, setStoreSettings] = useState(null);
+    const [settingsLoaded, setSettingsLoaded] = useState(false);
+    const [selectedShippingPartnerCode, setSelectedShippingPartnerCode] = useState(() => {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem('pending_checkout_state') || 'null');
+            if (saved?.shippingPartnerCode) return saved.shippingPartnerCode;
+        } catch {}
+        return '';
+    });
     const [selectedPayment, setSelectedPayment] = useState(() => {
         try {
             const saved = JSON.parse(sessionStorage.getItem('pending_checkout_state') || 'null');
@@ -419,15 +557,38 @@ function CheckOut(){
     }, []);
 
     useEffect(() => {
+        let active = true;
+
         const fetchSettings = async () => {
             try {
                 const settings = await getPublicSettings();
-                if (settings) setStoreSettings(settings);
+                if (active && settings) {
+                    setStoreSettings(settings);
+                }
             } catch (error) {
                 console.error("Không tải được cấu hình cửa hàng:", error);
+            } finally {
+                if (active) setSettingsLoaded(true);
             }
         };
+
+        const handleVisibilityOrFocus = () => {
+            if (document.visibilityState === 'visible') {
+                fetchSettings();
+            }
+        };
+
         fetchSettings();
+        const intervalId = setInterval(fetchSettings, 15000);
+        window.addEventListener('focus', fetchSettings);
+        document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+        return () => {
+            active = false;
+            clearInterval(intervalId);
+            window.removeEventListener('focus', fetchSettings);
+            document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+        };
     }, []);
     const variantLookup = useMemo(() => {
         const map = {};
@@ -481,6 +642,20 @@ function CheckOut(){
         (acc, item) => acc + Number(item.so_luong || 0) * Number(item.don_gia || 0),
         0
     );
+    const shippingPartners = useMemo(
+        () => (Array.isArray(storeSettings?.shipping_partners) ? storeSettings.shipping_partners : []),
+        [storeSettings]
+    );
+    const activeShippingPartner = useMemo(() => {
+        if (shippingPartners.length === 0) return null;
+        return (
+            shippingPartners.find((p) => p.code === selectedShippingPartnerCode) ||
+            shippingPartners[0]
+        );
+    }, [shippingPartners, selectedShippingPartnerCode]);
+    const activeShippingPartnerCode = activeShippingPartner?.code || '';
+    const hasNoShippingPartner = settingsLoaded && shippingPartners.length === 0;
+
     const paymentOptions = useMemo(() => {
         if (!storeSettings) return DEFAULT_PAYMENT_OPTIONS;
         const supported = (storeSettings.payment_methods ?? []).filter(
@@ -493,15 +668,19 @@ function CheckOut(){
         : (paymentOptions[0]?.code ?? 'cod');
     const vipPercent = Math.max(0, Math.min(100, Number(membership?.phan_tram_giam || 0)));
     const vipDiscount = Math.round((totalPrice * vipPercent) / 100);
+    const freeShippingThreshold = Number(
+        storeSettings?.free_shipping_threshold ?? DEFAULT_FREE_SHIPPING_THRESHOLD
+    );
     const shippingFee = useMemo(() => {
         if (totalItems === 0) return 0;
         if (membership?.mien_phi_van_chuyen) return 0;
         const base = Number(storeSettings?.base_shipping_fee ?? DEFAULT_BASE_SHIPPING_FEE);
-        const threshold = Number(
-            storeSettings?.free_shipping_threshold ?? DEFAULT_FREE_SHIPPING_THRESHOLD
-        );
-        return threshold > 0 && totalPrice >= threshold ? 0 : base;
-    }, [storeSettings, membership, totalItems, totalPrice]);
+        return freeShippingThreshold > 0 && totalPrice >= freeShippingThreshold ? 0 : base;
+    }, [storeSettings, membership, totalItems, totalPrice, freeShippingThreshold]);
+    const remainingForFreeShip =
+        shippingFee > 0 && freeShippingThreshold > totalPrice
+            ? freeShippingThreshold - totalPrice
+            : 0;
     const orderTotal = Math.max(0, totalPrice + shippingFee - vipDiscount);
     const getOrCreateCheckoutIdempotencyKey = (payload) => {
         const fingerprint = JSON.stringify({
@@ -509,6 +688,7 @@ function CheckOut(){
             so_dien_thoai_nhan: payload.so_dien_thoai_nhan,
             dia_chi_giao_hang: payload.dia_chi_giao_hang,
             ma_phuong_thuc: payload.ma_phuong_thuc,
+            ma_doi_tac_van_chuyen: payload.ma_doi_tac_van_chuyen,
             ma_giam_gia: payload.ma_giam_gia,
             ghi_chu: payload.ghi_chu,
             items: payload.items
@@ -561,6 +741,11 @@ function CheckOut(){
             return;
         }
 
+        if (hasNoShippingPartner) {
+            setCheckoutError('Hiện chưa có đơn vị vận chuyển nào đang hoạt động. Vui lòng thử lại sau.');
+            return;
+        }
+
         isSubmittingRef.current = true;
         setIsSubmitting(true);
         setCheckoutError('');
@@ -586,6 +771,7 @@ function CheckOut(){
                 ma_giam_gia: null,
                 ghi_chu: info.ghi_chu || '',
                 ma_phuong_thuc,
+                ma_doi_tac_van_chuyen: activeShippingPartnerCode || null,
                 items
             };
 
@@ -647,10 +833,10 @@ function CheckOut(){
                     <div className="flex flex-col lg:flex-row gap-4 sm:gap-6 mt-4 sm:mt-6">
                         <div className="w-full lg:w-2/3 bg-white p-4 sm:p-6 rounded-xl shadow-2xs">
                             <Routes>
-                                <Route path="/" element={<CustomerInfo info={info} setInfo={setInfo} />} />
-                                <Route path="/info" element={<CustomerInfo info={info} setInfo={setInfo} />} />
-                                <Route path="/purchase" element={<Purchase info={info} paymentMethod={paymentMethod} setPaymentMethod={setSelectedPayment} paymentOptions={paymentOptions} />} />
-                                <Route path="/confirm" element={<Confirmation info={info} paymentMethod={paymentMethod} paymentOptions={paymentOptions} cartItems={cartItems} hasMissingPrice={hasMissingPrice} handleCheckout={handleCheckout} isSubmitting={isSubmitting} checkoutError={checkoutError} />} />
+                                <Route path="/" element={<CustomerInfo info={info} setInfo={setInfo} shippingPartners={shippingPartners} shippingPartnerCode={activeShippingPartnerCode} setShippingPartnerCode={setSelectedShippingPartnerCode} shippingFee={shippingFee} freeShippingThreshold={freeShippingThreshold} settingsLoaded={settingsLoaded} />} />
+                                <Route path="/info" element={<CustomerInfo info={info} setInfo={setInfo} shippingPartners={shippingPartners} shippingPartnerCode={activeShippingPartnerCode} setShippingPartnerCode={setSelectedShippingPartnerCode} shippingFee={shippingFee} freeShippingThreshold={freeShippingThreshold} settingsLoaded={settingsLoaded} />} />
+                                <Route path="/purchase" element={<Purchase info={info} paymentMethod={paymentMethod} setPaymentMethod={setSelectedPayment} paymentOptions={paymentOptions} shippingPartnerCode={activeShippingPartnerCode} />} />
+                                <Route path="/confirm" element={<Confirmation info={info} paymentMethod={paymentMethod} paymentOptions={paymentOptions} selectedShippingPartner={activeShippingPartner} hasNoShippingPartner={hasNoShippingPartner} shippingFee={shippingFee} cartItems={cartItems} hasMissingPrice={hasMissingPrice} handleCheckout={handleCheckout} isSubmitting={isSubmitting} checkoutError={checkoutError} />} />
                             </Routes>
                         </div>
 
@@ -682,12 +868,29 @@ function CheckOut(){
                                 </div>
                             )}
 
+                            <div className="mt-3 text-xs sm:text-sm w-full flex items-center justify-between gap-2">
+                                <p>Đơn vị vận chuyển</p>
+                                <p className={`text-right font-semibold ${hasNoShippingPartner ? 'text-amber-600' : 'text-gray-800'}`}>
+                                    {activeShippingPartner
+                                        ? activeShippingPartner.name
+                                        : settingsLoaded
+                                            ? 'Chưa bật'
+                                            : 'Đang tải...'}
+                                </p>
+                            </div>
+
                             <div className="mt-3 text-xs sm:text-sm w-full flex items-center justify-between">
-                                <p>Vận chuyển</p>
+                                <p>Phí vận chuyển</p>
                                 <p className={shippingFee === 0 ? 'text-green-500 font-semibold' : ''}>
                                     {shippingFee === 0 ? 'Miễn phí' : `${shippingFee.toLocaleString('vi-VN')} đ`}
                                 </p>
                             </div>
+
+                            {remainingForFreeShip > 0 && (
+                                <p className="mt-2 text-xs text-emerald-600 bg-emerald-50 rounded-lg px-2.5 py-1.5">
+                                    Mua thêm <b>{remainingForFreeShip.toLocaleString('vi-VN')} đ</b> để được miễn phí vận chuyển.
+                                </p>
+                            )}
 
                             <div className="text-base mt-4 pt-3 border-t border-gray-100 w-full flex items-center justify-between">
                                 <p className="font-bold">Tổng cộng</p>

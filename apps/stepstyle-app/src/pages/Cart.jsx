@@ -20,7 +20,7 @@ import { getPublicSettings } from "../services/storefrontSettingsService";
 import { getMembership } from "../services/loyaltyService";
 
 const DEFAULT_BASE_SHIPPING_FEE = 35000;
-const DEFAULT_FREE_SHIPPING_THRESHOLD = 500000;
+const DEFAULT_FREE_SHIPPING_THRESHOLD = 3000000;
 
 function Cart() {
     const [cart, setCart] = useState(null);
@@ -117,6 +117,24 @@ function Cart() {
 
     useEffect(() => {
         loadCartAndCatalog();
+
+        // Tự động cập nhật lại phí ship & đối tác vận chuyển nếu Admin thay đổi cấu hình
+        const refreshSettings = async () => {
+            try {
+                const latest = await getPublicSettings();
+                if (latest) setStoreSettings(latest);
+            } catch {}
+        };
+        const handleVisibility = () => {
+            if (document.visibilityState === "visible") refreshSettings();
+        };
+
+        window.addEventListener("focus", refreshSettings);
+        document.addEventListener("visibilitychange", handleVisibility);
+        return () => {
+            window.removeEventListener("focus", refreshSettings);
+            document.removeEventListener("visibilitychange", handleVisibility);
+        };
     }, []);
 
     const getItemInfo = (item) => {
@@ -273,15 +291,22 @@ function Cart() {
 
     const vipPercent = Math.max(0, Math.min(100, Number(membership?.phan_tram_giam || 0)));
     const vipDiscount = Math.round((totalPrice * vipPercent) / 100);
+    const freeShippingThreshold = Number(
+        storeSettings?.free_shipping_threshold ?? DEFAULT_FREE_SHIPPING_THRESHOLD
+    );
+    const shippingPartners = Array.isArray(storeSettings?.shipping_partners)
+        ? storeSettings.shipping_partners
+        : [];
     const shippingFee = useMemo(() => {
         if (totalItems === 0) return 0;
         if (membership?.mien_phi_van_chuyen) return 0;
         const base = Number(storeSettings?.base_shipping_fee ?? DEFAULT_BASE_SHIPPING_FEE);
-        const threshold = Number(
-            storeSettings?.free_shipping_threshold ?? DEFAULT_FREE_SHIPPING_THRESHOLD
-        );
-        return threshold > 0 && totalPrice >= threshold ? 0 : base;
-    }, [storeSettings, membership, totalItems, totalPrice]);
+        return freeShippingThreshold > 0 && totalPrice >= freeShippingThreshold ? 0 : base;
+    }, [storeSettings, membership, totalItems, totalPrice, freeShippingThreshold]);
+    const remainingForFreeShip =
+        totalItems > 0 && shippingFee > 0 && freeShippingThreshold > totalPrice
+            ? freeShippingThreshold - totalPrice
+            : 0;
     const grandTotal = Math.max(0, totalPrice + shippingFee - vipDiscount);
 
     return (
@@ -470,12 +495,27 @@ function Cart() {
                                 </div>
                             )}
 
+                            {shippingPartners.length > 0 && (
+                                <div className="mt-2 flex items-center justify-between gap-2 text-xs sm:text-sm text-gray-600">
+                                    <p>Đơn vị vận chuyển</p>
+                                    <p className="font-semibold text-gray-800 text-right">
+                                        {shippingPartners.map((p) => p.name).join(", ")}
+                                    </p>
+                                </div>
+                            )}
+
                             <div className="mt-2 flex items-center justify-between text-sm sm:text-base">
                                 <p>Phí vận chuyển</p>
                                 <p className={shippingFee === 0 ? "font-bold text-green-500" : "font-medium text-gray-800"}>
                                     {shippingFee === 0 ? "Miễn phí" : `${shippingFee.toLocaleString("vi-VN")} đ`}
                                 </p>
                             </div>
+
+                            {remainingForFreeShip > 0 && (
+                                <p className="mt-2 text-xs text-emerald-600 bg-emerald-50 border border-emerald-100 rounded-lg px-2.5 py-1.5">
+                                    Mua thêm <b>{remainingForFreeShip.toLocaleString("vi-VN")} đ</b> để được miễn phí vận chuyển.
+                                </p>
+                            )}
 
                             <div className="mt-3 pt-3 border-t border-gray-100 text-base flex items-center justify-between">
                                 <p className="font-bold">Tổng cộng</p>

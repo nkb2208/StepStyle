@@ -36,6 +36,12 @@ const getPaymentName = (methodId) => {
     return "Chưa xác định";
 };
 
+const getOrderShippingPartner = (order) => {
+    if (order?.don_vi_van_chuyen) return order.don_vi_van_chuyen;
+    const match = String(order?.ghi_chu || "").match(/^\[Vận chuyển:\s*([^\]]+)\]/);
+    return match ? match[1].trim() : null;
+};
+
 const getOrderStatusText = (status) => {
     const statusMap = {
         PENDING: "Chờ xác nhận",
@@ -565,6 +571,19 @@ function Order() {
                                                     <p className="text-gray-600 break-words">
                                                         <span className="text-gray-400">Giao đến:</span>{" "}
                                                         {order.dia_chi_giao_hang}
+                                                    </p>
+                                                    <p className="text-gray-600 flex flex-wrap items-center gap-2">
+                                                        <span>
+                                                            <span className="text-gray-400">Vận chuyển:</span>{" "}
+                                                            {getOrderShippingPartner(order) || "Giao hàng tiêu chuẩn"}
+                                                        </span>
+                                                        <span className="text-xs font-semibold text-gray-500">
+                                                            (Phí ship:{" "}
+                                                            {Number(order.phi_van_chuyen || 0) === 0
+                                                                ? "Miễn phí"
+                                                                : `${Number(order.phi_van_chuyen).toLocaleString("vi-VN")} đ`}
+                                                            )
+                                                        </span>
                                                     </p>
                                                     <p className="text-gray-600 flex flex-wrap items-center gap-2">
                                                         <span>

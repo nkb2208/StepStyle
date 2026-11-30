@@ -14,7 +14,7 @@ Route::prefix('cart')->group(function () {
     Route::get('/me', [CartController::class, 'getMyCart']);
     Route::post('/add', [CartController::class, 'addToCart']);
     Route::get('/{userID}', [CartController::class, 'getCart']);
-    Route::put('/update', [CartController::class, 'updateQuantity']);
+    Route::put('/update', [CartController::class, 'updateCartItem']);
     Route::delete('/remove', [CartController::class, 'deleteItem']);
 });
 
