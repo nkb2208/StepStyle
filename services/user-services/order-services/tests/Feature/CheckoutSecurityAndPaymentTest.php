@@ -45,6 +45,15 @@ class CheckoutSecurityAndPaymentTest extends TestCase
             $table->decimal('nguong_mien_phi_van_chuyen', 15, 0)->default(500000);
         });
 
+        Schema::create('caidatdoitacvanchuyen', function (Blueprint $table) {
+            $table->increments('ma_cai_dat_doi_tac');
+            $table->unsignedInteger('ma_cai_dat');
+            $table->string('code_doi_tac', 50);
+            $table->string('ten_doi_tac', 100);
+            $table->string('mo_ta', 255)->nullable();
+            $table->boolean('kich_hoat')->default(false);
+        });
+
         Schema::create('magiamgia', function (Blueprint $table) {
             $table->increments('ma_giam_gia');
             $table->string('code_giam_gia')->unique();
@@ -890,5 +899,126 @@ class CheckoutSecurityAndPaymentTest extends TestCase
             ->getJson('/api/cart/me')
             ->assertStatus(200)
             ->assertJsonCount(0, 'data.items');
+    }
+
+    public function test_cart_update_supports_switching_size_color_and_merging_variants(): void
+    {
+        $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
+
+        // Thêm thêm 2 biến thể cùng sản phẩm 1 (size 42 Trắng và size 42 Đỏ)
+        DB::table('bienthesanpham')->insert([
+            ['ma_bien_the' => 11, 'ma_san_pham' => 1, 'kich_co' => '42', 'mau_sac' => 'Trắng', 'so_luong_kho' => 4],
+            ['ma_bien_the' => 12, 'ma_san_pham' => 1, 'kich_co' => '42', 'mau_sac' => 'Đỏ', 'so_luong_kho' => 3],
+        ]);
+
+        // Thêm biến thể 1 (size 41, Trắng) số lượng 2 vào giỏ
+        $this->withToken('token-c3')
+            ->postJson('/api/cart/add', ['ma_bien_the' => 1, 'so_luong' => 2])
+            ->assertStatus(200);
+
+        // 1. Đổi kích cỡ bằng kich_co + mau_sac -> chuyển sang biến thể 11 (size 42, Trắng)
+        $this->withToken('token-c3')
+            ->putJson('/api/cart/update', [
+                'ma_bien_the' => 1,
+                'so_luong'    => 2,
+                'kich_co'     => '42',
+                'mau_sac'     => 'Trắng',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('ma_bien_the_cu', 1)
+            ->assertJsonPath('ma_bien_the', 11)
+            ->assertJsonPath('kich_co', '42')
+            ->assertJsonPath('mau_sac', 'Trắng')
+            ->assertJsonPath('so_luong_moi', 2);
+
+        // 2. Thêm sẵn biến thể 12 (size 42, Đỏ) sl 1, rồi đổi biến thể 11 (sl 2) -> 12 bằng ma_bien_the_moi => tự gộp thành 3
+        $this->withToken('token-c3')
+            ->postJson('/api/cart/add', ['ma_bien_the' => 12, 'so_luong' => 1])
+            ->assertStatus(200);
+
+        $this->withToken('token-c3')
+            ->putJson('/api/cart/update', [
+                'ma_bien_the'     => 11,
+                'ma_bien_the_moi' => 12,
+                'so_luong'        => 2,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('ma_bien_the', 12)
+            ->assertJsonPath('so_luong_moi', 3);
+
+        // Giỏ hàng chỉ còn duy nhất 1 dòng biến thể 12 với số lượng 3
+        $this->withToken('token-c3')
+            ->getJson('/api/cart/me')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.ma_bien_the', 12)
+            ->assertJsonPath('data.items.0.so_luong', 3);
+
+        // 3. Đổi sang phân loại không tồn tại -> 404
+        $this->withToken('token-c3')
+            ->putJson('/api/cart/update', [
+                'ma_bien_the' => 12,
+                'so_luong'    => 1,
+                'kich_co'     => '99',
+                'mau_sac'     => 'Tím',
+            ])
+            ->assertStatus(404);
+
+        // 4. Đổi sang biến thể thuộc sản phẩm khác (biến thể 2 thuộc sản phẩm 2) -> 422
+        $this->withToken('token-c3')
+            ->putJson('/api/cart/update', [
+                'ma_bien_the'     => 12,
+                'ma_bien_the_moi' => 2,
+                'so_luong'        => 1,
+            ])
+            ->assertStatus(422);
+    }
+
+    public function test_checkout_validates_active_shipping_partner_and_records_partner_name(): void
+    {
+        $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
+
+        DB::table('caidatdoitacvanchuyen')->insert([
+            ['ma_cai_dat' => 1, 'code_doi_tac' => 'ghtk', 'ten_doi_tac' => 'GHTK', 'mo_ta' => 'Giao Hàng Tiết Kiệm', 'kich_hoat' => 1],
+            ['ma_cai_dat' => 1, 'code_doi_tac' => 'ghn', 'ten_doi_tac' => 'GHN', 'mo_ta' => 'Giao Hàng Nhanh', 'kich_hoat' => 0],
+        ]);
+
+        // Chọn đối tác GHN đang bị Admin tắt -> 422
+        $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-ship-disabled-001')
+            ->postJson('/api/orders/checkout', [
+                'ma_nguoi_dung'         => 3,
+                'ten_nguoi_nhan'        => 'Nguyễn Văn A',
+                'so_dien_thoai_nhan'    => '0901234567',
+                'dia_chi_giao_hang'     => 'TP.HCM',
+                'ma_phuong_thuc'        => 1,
+                'ma_doi_tac_van_chuyen' => 'ghn',
+                'items'                 => [['ma_bien_the' => 1, 'so_luong' => 1]],
+            ])
+            ->assertStatus(422);
+
+        // Chọn đối tác GHTK đang bật -> 200 và trả về don_vi_van_chuyen
+        $res = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-ship-enabled-001')
+            ->postJson('/api/orders/checkout', [
+                'ma_nguoi_dung'         => 3,
+                'ten_nguoi_nhan'        => 'Nguyễn Văn A',
+                'so_dien_thoai_nhan'    => '0901234567',
+                'dia_chi_giao_hang'     => 'TP.HCM',
+                'ma_phuong_thuc'        => 1,
+                'ma_doi_tac_van_chuyen' => 'ghtk',
+                'ghi_chu'               => 'Giao giờ hành chính',
+                'items'                 => [['ma_bien_the' => 1, 'so_luong' => 1]],
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.don_vi_van_chuyen', 'GHTK (Giao Hàng Tiết Kiệm)');
+
+        $orderId = (int) $res->json('data.ma_don_hang');
+
+        // Xem lại danh sách đơn hàng -> trả về don_vi_van_chuyen rõ ràng
+        $this->withToken('token-c3')
+            ->getJson("/api/orders/{$orderId}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.don_vi_van_chuyen', 'GHTK (Giao Hàng Tiết Kiệm)');
     }
 }

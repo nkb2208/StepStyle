@@ -20,37 +20,34 @@ class OrderController extends Controller
     {
     }
 
-    /**
-     * Đặt hàng mới (bắt buộc Header Idempotency-Key để chống tạo đơn trùng).
-     * Toàn bộ giá bán, phí vận chuyển, giảm giá VIP và voucher đều tính từ database.
-     */
+
     public function checkout(Request $request)
     {
-        // 1. Xác thực người dùng và kiểm tra dữ liệu đầu vào
         [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
         if ($authError) {
             return $authError;
         }
 
         $request->validate([
-            'ma_nguoi_dung'        => 'nullable|integer|min:1',
-            'ten_nguoi_nhan'       => 'required|string|max:255',
-            'so_dien_thoai_nhan'   => 'required|string|max:20',
-            'dia_chi_giao_hang'    => 'required|string',
-            'ma_phuong_thuc'       => 'required|integer|min:1',
-            'phi_van_chuyen'       => 'nullable|numeric|min:0',
-            'tien_giam_gia'        => 'nullable|numeric|min:0',
-            'ma_giam_gia'          => 'nullable|integer|min:1',
-            'code_giam_gia'        => 'nullable|string|max:50',
-            'voucher_code'         => 'nullable|string|max:50',
-            'ghi_chu'              => 'nullable|string',
-            'items'                => 'required|array|min:1',
-            'items.*.ma_bien_the'  => 'required|integer|min:1',
-            'items.*.ten_san_pham' => 'nullable|string|max:255',
-            'items.*.kich_co'      => 'nullable|string|max:20',
-            'items.*.mau_sac'      => 'nullable|string|max:50',
-            'items.*.so_luong'     => 'required|integer|min:1',
-            'items.*.don_gia'      => 'nullable|numeric|min:0',
+            'ma_nguoi_dung'         => 'nullable|integer|min:1',
+            'ten_nguoi_nhan'        => 'required|string|max:255',
+            'so_dien_thoai_nhan'    => 'required|string|max:20',
+            'dia_chi_giao_hang'     => 'required|string',
+            'ma_phuong_thuc'        => 'required|integer|min:1',
+            'ma_doi_tac_van_chuyen' => 'nullable|string|max:50',
+            'phi_van_chuyen'        => 'nullable|numeric|min:0',
+            'tien_giam_gia'         => 'nullable|numeric|min:0',
+            'ma_giam_gia'           => 'nullable|integer|min:1',
+            'code_giam_gia'         => 'nullable|string|max:50',
+            'voucher_code'          => 'nullable|string|max:50',
+            'ghi_chu'               => 'nullable|string',
+            'items'                 => 'required|array|min:1',
+            'items.*.ma_bien_the'   => 'required|integer|min:1',
+            'items.*.ten_san_pham'  => 'nullable|string|max:255',
+            'items.*.kich_co'       => 'nullable|string|max:20',
+            'items.*.mau_sac'       => 'nullable|string|max:50',
+            'items.*.so_luong'      => 'required|integer|min:1',
+            'items.*.don_gia'       => 'nullable|numeric|min:0',
         ]);
 
         [$ownerUserId, $ownerError] = $this->resolveAuthorizedUserId(
@@ -64,24 +61,20 @@ class OrderController extends Controller
             return $ownerError;
         }
 
-        // 2. Bắt buộc kiểm tra Header Idempotency-Key
         [$idempotencyKey, $keyError] = $this->validateIdempotencyKey($request);
         if ($keyError) {
             return $keyError;
         }
 
-        // Gom số lượng theo biến thể (sắp xếp tăng dần để tránh deadlock khi khóa dòng)
         $requestedQuantities = $this->normalizeRequestedItems($request->input('items', []));
         $paymentMethodId = (int) $request->input('ma_phuong_thuc');
         $requestHash = $this->buildCheckoutRequestHash($ownerUserId, $paymentMethodId, $request, $requestedQuantities);
 
-        // 3. Kiểm tra nhanh request lặp TRƯỚC khi gọi Loyalty Service hoặc đụng tồn kho/voucher
         $existingOrder = $this->findIdempotentOrder($ownerUserId, $idempotencyKey);
         if ($existingOrder) {
             return $this->respondIdempotentOrder($existingOrder, $requestHash);
         }
 
-        // 4. Kiểm tra phương thức thanh toán có hợp lệ và đang bật trong DB không
         $paymentMethod = DB::table('phuongthucthanhtoan')
             ->where('ma_phuong_thuc', $paymentMethodId)
             ->first(['ma_phuong_thuc', 'kich_hoat']);
@@ -91,6 +84,11 @@ class OrderController extends Controller
                 'status'  => 'error',
                 'message' => 'Phương thức thanh toán không hợp lệ hoặc đã tạm ngưng.',
             ], 422);
+        }
+
+        [$shippingPartnerLabel, $shippingError] = $this->resolveShippingPartner($request);
+        if ($shippingError) {
+            return $shippingError;
         }
 
         $vipBenefits = $this->getVipBenefits($request, $ownerUserId);
@@ -141,6 +139,8 @@ class OrderController extends Controller
             $totalDiscount = min($totalProductCost, max(0, $vipDiscount + $voucherResult['discount']));
             $grandTotal = $totalProductCost - $totalDiscount + $shippingFee;
 
+            $orderNote = $this->formatOrderNoteWithShippingPartner($request->ghi_chu, $shippingPartnerLabel);
+
             $order = Order::create([
                 'ma_nguoi_dung'       => $ownerUserId,
                 'ten_nguoi_nhan'      => $request->ten_nguoi_nhan,
@@ -152,7 +152,7 @@ class OrderController extends Controller
                 'tong_thanh_toan'     => $grandTotal,
                 'trang_thai_don_hang' => 'PENDING',
                 'ma_giam_gia'         => $voucherResult['ma_giam_gia'],
-                'ghi_chu'             => $request->ghi_chu,
+                'ghi_chu'             => $orderNote,
                 'idempotency_key'     => $idempotencyKey,
                 'request_hash'        => $requestHash,
                 'ngay_dat'            => now(),
@@ -211,10 +211,15 @@ class OrderController extends Controller
 
         $this->syncCatalogAfterCheckout((int) $order->ma_don_hang, $resolvedItems);
 
+        $order->load(['items', 'payment']);
+        if ($shippingPartnerLabel) {
+            $order->setAttribute('don_vi_van_chuyen', $shippingPartnerLabel);
+        }
+
         return response()->json([
             'message'           => 'Dat hang thanh cong',
             'idempotent_replay' => false,
-            'data'              => $order->load(['items', 'payment']),
+            'data'              => $order,
         ], 200);
     }
 
@@ -653,17 +658,19 @@ class OrderController extends Controller
     private function buildCheckoutRequestHash(int $ownerUserId, int $paymentMethodId, Request $request, array $requestedQuantities): string
     {
         $voucherCode = strtoupper(trim((string) ($request->input('code_giam_gia') ?? $request->input('voucher_code') ?? '')));
+        $shippingCode = strtolower(trim((string) ($request->input('ma_doi_tac_van_chuyen') ?? '')));
 
         return hash('sha256', json_encode([
-            'ma_nguoi_dung'      => $ownerUserId,
-            'ten_nguoi_nhan'     => trim((string) $request->input('ten_nguoi_nhan')),
-            'so_dien_thoai_nhan' => trim((string) $request->input('so_dien_thoai_nhan')),
-            'dia_chi_giao_hang'  => trim((string) $request->input('dia_chi_giao_hang')),
-            'ma_phuong_thuc'     => $paymentMethodId,
-            'ma_giam_gia'        => $request->filled('ma_giam_gia') ? (int) $request->input('ma_giam_gia') : null,
-            'code_giam_gia'      => $voucherCode,
-            'ghi_chu'            => trim((string) ($request->input('ghi_chu') ?? '')),
-            'items'              => $requestedQuantities,
+            'ma_nguoi_dung'         => $ownerUserId,
+            'ten_nguoi_nhan'        => trim((string) $request->input('ten_nguoi_nhan')),
+            'so_dien_thoai_nhan'    => trim((string) $request->input('so_dien_thoai_nhan')),
+            'dia_chi_giao_hang'     => trim((string) $request->input('dia_chi_giao_hang')),
+            'ma_phuong_thuc'        => $paymentMethodId,
+            'ma_doi_tac_van_chuyen' => $shippingCode,
+            'ma_giam_gia'           => $request->filled('ma_giam_gia') ? (int) $request->input('ma_giam_gia') : null,
+            'code_giam_gia'         => $voucherCode,
+            'ghi_chu'               => trim((string) ($request->input('ghi_chu') ?? '')),
+            'items'                 => $requestedQuantities,
         ], JSON_UNESCAPED_UNICODE));
     }
 
@@ -691,10 +698,16 @@ class OrderController extends Controller
             ], 409);
         }
 
+        $loadedOrder = $existingOrder->load(['items', 'payment']);
+        $shippingPartner = $this->extractShippingPartnerFromNote($loadedOrder->ghi_chu ?? null);
+        if ($shippingPartner) {
+            $loadedOrder->setAttribute('don_vi_van_chuyen', $shippingPartner);
+        }
+
         return response()->json([
             'message'           => 'Dat hang thanh cong',
             'idempotent_replay' => true,
-            'data'              => $existingOrder->load(['items', 'payment']),
+            'data'              => $loadedOrder,
         ], 200);
     }
 
@@ -779,6 +792,97 @@ class OrderController extends Controller
         ];
     }
 
+    private function resolveShippingPartner(Request $request): array
+    {
+        $requestedCode = strtolower(trim((string) ($request->input('ma_doi_tac_van_chuyen') ?? '')));
+
+        $storeRow = DB::table('caidatcuahang')
+            ->orderBy('ma_cai_dat')
+            ->first(['ma_cai_dat']);
+
+        if (!$storeRow) {
+            return [null, null];
+        }
+
+        $configuredPartners = DB::table('caidatdoitacvanchuyen')
+            ->where('ma_cai_dat', (int) $storeRow->ma_cai_dat)
+            ->orderBy('ma_cai_dat_doi_tac')
+            ->get(['code_doi_tac', 'ten_doi_tac', 'mo_ta', 'kich_hoat']);
+
+        if ($configuredPartners->isEmpty()) {
+            return [null, null];
+        }
+
+        $enabledPartners = $configuredPartners->filter(fn ($p) => (bool) $p->kich_hoat)->values();
+
+        if ($requestedCode !== '') {
+            $matched = $enabledPartners->first(
+                fn ($p) => strtolower((string) $p->code_doi_tac) === $requestedCode
+            );
+
+            if (!$matched) {
+                return [
+                    null,
+                    response()->json([
+                        'status'  => 'error',
+                        'message' => 'Đơn vị vận chuyển bạn chọn hiện không khả dụng hoặc đã tạm ngưng. Vui lòng chọn đơn vị khác.',
+                    ], 422),
+                ];
+            }
+
+            $label = $matched->mo_ta
+                ? "{$matched->ten_doi_tac} ({$matched->mo_ta})"
+                : (string) $matched->ten_doi_tac;
+
+            return [$label, null];
+        }
+
+        if ($enabledPartners->isEmpty()) {
+            return [
+                null,
+                response()->json([
+                    'status'  => 'error',
+                    'message' => 'Hiện chưa có đối tác vận chuyển nào đang hoạt động. Vui lòng thử lại sau.',
+                ], 422),
+            ];
+        }
+
+        $defaultPartner = $enabledPartners->first();
+        $label = $defaultPartner->mo_ta
+            ? "{$defaultPartner->ten_doi_tac} ({$defaultPartner->mo_ta})"
+            : (string) $defaultPartner->ten_doi_tac;
+
+        return [$label, null];
+    }
+
+    private function formatOrderNoteWithShippingPartner(?string $rawNote, ?string $shippingPartnerLabel): ?string
+    {
+        $cleanNote = trim((string) ($rawNote ?? ''));
+        if (!$shippingPartnerLabel) {
+            return $cleanNote !== '' ? $cleanNote : null;
+        }
+
+        $prefix = "[Vận chuyển: {$shippingPartnerLabel}]";
+        if (str_starts_with($cleanNote, '[Vận chuyển:')) {
+            return $cleanNote;
+        }
+
+        return $cleanNote !== '' ? "{$prefix} {$cleanNote}" : $prefix;
+    }
+
+    private function extractShippingPartnerFromNote(?string $note): ?string
+    {
+        if (!$note) {
+            return null;
+        }
+
+        if (preg_match('/^\[Vận chuyển:\s*([^\]]+)\]/u', trim($note), $matches)) {
+            return trim($matches[1]);
+        }
+
+        return null;
+    }
+
     private function calculateShippingFee(int $totalProductCost, array $vipBenefits): int
     {
         if (!empty($vipBenefits['free_shipping'])) {
@@ -786,9 +890,10 @@ class OrderController extends Controller
         }
 
         $baseShippingFee = 35000;
-        $freeShippingThreshold = 500000;
+        $freeShippingThreshold = 3000000;
 
         $storeConfig = DB::table('caidatcuahang')
+            ->orderBy('ma_cai_dat')
             ->first(['phi_van_chuyen_co_ban', 'nguong_mien_phi_van_chuyen']);
 
         if ($storeConfig) {
@@ -1018,6 +1123,11 @@ class OrderController extends Controller
             ->keyBy('ma_bien_the');
 
         foreach ($orders as $order) {
+            $shippingPartner = $this->extractShippingPartnerFromNote($order->ghi_chu ?? null);
+            if ($shippingPartner) {
+                $order->setAttribute('don_vi_van_chuyen', $shippingPartner);
+            }
+
             foreach ($order->items ?? [] as $item) {
                 $info = $rows->get((int) $item->ma_bien_the);
                 if (!$info) {

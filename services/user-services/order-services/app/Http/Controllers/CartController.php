@@ -150,7 +150,7 @@ class CartController extends Controller
         return $this->cartJsonResponse($userId);
     }
 
-    public function updateQuantity(Request $request)
+    public function updateCartItem(Request $request)
     {
         [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
         if ($authError) {
@@ -158,9 +158,12 @@ class CartController extends Controller
         }
 
         $request->validate([
-            'ma_nguoi_dung' => 'nullable|integer|min:1',
-            'ma_bien_the'   => 'required|integer|min:1',
-            'so_luong'      => 'required|integer|min:1',
+            'ma_nguoi_dung'   => 'nullable|integer|min:1',
+            'ma_bien_the'     => 'required|integer|min:1',
+            'ma_bien_the_moi' => 'nullable|integer|min:1',
+            'so_luong'        => 'required|integer|min:1',
+            'kich_co'         => 'nullable|string|max:20',
+            'mau_sac'         => 'nullable|string|max:50',
         ]);
 
         [$userId, $ownerError] = $this->resolveAuthorizedUserId(
@@ -174,18 +177,40 @@ class CartController extends Controller
             return $ownerError;
         }
 
-        $variantId = (int) $request->input('ma_bien_the');
+        $currentVariantId = (int) $request->input('ma_bien_the');
+        $requestedNewVariantId = $request->filled('ma_bien_the_moi')
+            ? (int) $request->input('ma_bien_the_moi')
+            : null;
         $newQuantity = (int) $request->input('so_luong');
+        $requestedSize = $request->filled('kich_co') ? trim((string) $request->input('kich_co')) : null;
+        $requestedColor = $request->filled('mau_sac') ? trim((string) $request->input('mau_sac')) : null;
 
         DB::beginTransaction();
 
         try {
-            $variant = DB::table('bienthesanpham')
-                ->where('ma_bien_the', $variantId)
-                ->lockForUpdate()
-                ->first(['ma_bien_the', 'so_luong_kho']);
+            $cart = Cart::where('ma_nguoi_dung', $userId)->lockForUpdate()->first();
+            if (!$cart) {
+                DB::rollBack();
+                return response()->json(['message' => 'Khong tim thay gio hang'], 404);
+            }
 
-            if (!$variant) {
+            $currentCartItem = DB::table('chitietgiohang')
+                ->where('ma_gio_hang', $cart->ma_gio_hang)
+                ->where('ma_bien_the', $currentVariantId)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$currentCartItem) {
+                DB::rollBack();
+                return response()->json(['message' => 'San pham khong co trong gio hang'], 404);
+            }
+
+            $currentVariant = DB::table('bienthesanpham')
+                ->where('ma_bien_the', $currentVariantId)
+                ->lockForUpdate()
+                ->first(['ma_bien_the', 'ma_san_pham', 'kich_co', 'mau_sac', 'so_luong_kho']);
+
+            if (!$currentVariant) {
                 DB::rollBack();
                 return response()->json([
                     'status'  => 'error',
@@ -193,50 +218,125 @@ class CartController extends Controller
                 ], 404);
             }
 
-            if ($newQuantity > (int) $variant->so_luong_kho) {
-                DB::rollBack();
-                return response()->json([
-                    'status'  => 'error',
-                    'message' => "Số lượng vượt quá tồn kho hiện có ({$variant->so_luong_kho}).",
-                ], 409);
+            $targetVariant = $currentVariant;
+
+            if ($requestedNewVariantId !== null && $requestedNewVariantId !== $currentVariantId) {
+                $targetVariant = DB::table('bienthesanpham')
+                    ->where('ma_bien_the', $requestedNewVariantId)
+                    ->lockForUpdate()
+                    ->first(['ma_bien_the', 'ma_san_pham', 'kich_co', 'mau_sac', 'so_luong_kho']);
+
+                if (!$targetVariant) {
+                    DB::rollBack();
+                    return response()->json([
+                        'status'  => 'error',
+                        'message' => 'Biến thể sản phẩm mới không tồn tại.',
+                    ], 404);
+                }
+
+                if ((int) $targetVariant->ma_san_pham !== (int) $currentVariant->ma_san_pham) {
+                    DB::rollBack();
+                    return response()->json([
+                        'status'  => 'error',
+                        'message' => 'Biến thể mới không thuộc cùng sản phẩm.',
+                    ], 422);
+                }
+            } elseif ($requestedSize !== null || $requestedColor !== null) {
+                $desiredSize = $requestedSize ?? (string) $currentVariant->kich_co;
+                $desiredColor = $requestedColor ?? (string) $currentVariant->mau_sac;
+
+                if ($desiredSize !== (string) $currentVariant->kich_co || $desiredColor !== (string) $currentVariant->mau_sac) {
+                    $targetVariant = DB::table('bienthesanpham')
+                        ->where('ma_san_pham', (int) $currentVariant->ma_san_pham)
+                        ->where('kich_co', $desiredSize)
+                        ->where('mau_sac', $desiredColor)
+                        ->lockForUpdate()
+                        ->first(['ma_bien_the', 'ma_san_pham', 'kich_co', 'mau_sac', 'so_luong_kho']);
+
+                    if (!$targetVariant) {
+                        DB::rollBack();
+                        return response()->json([
+                            'status'  => 'error',
+                            'message' => "Không tìm thấy phân loại size {$desiredSize} - màu {$desiredColor} cho sản phẩm này.",
+                        ], 404);
+                    }
+                }
             }
 
-            $cart = Cart::where('ma_nguoi_dung', $userId)->lockForUpdate()->first();
-            if (!$cart) {
-                DB::rollBack();
-                return response()->json(['message' => 'Khong tim thay gio hang'], 404);
+            $targetVariantId = (int) $targetVariant->ma_bien_the;
+            $finalQuantity = $newQuantity;
+
+            if ($targetVariantId === $currentVariantId) {
+                if ($finalQuantity > (int) $targetVariant->so_luong_kho) {
+                    DB::rollBack();
+                    return response()->json([
+                        'status'  => 'error',
+                        'message' => "Số lượng vượt quá tồn kho hiện có ({$targetVariant->so_luong_kho}).",
+                    ], 409);
+                }
+
+                DB::table('chitietgiohang')
+                    ->where('ma_gio_hang', $cart->ma_gio_hang)
+                    ->where('ma_bien_the', $currentVariantId)
+                    ->update(['so_luong' => $finalQuantity]);
+            } else {
+                $existingTargetItem = DB::table('chitietgiohang')
+                    ->where('ma_gio_hang', $cart->ma_gio_hang)
+                    ->where('ma_bien_the', $targetVariantId)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($existingTargetItem) {
+                    $finalQuantity = (int) $existingTargetItem->so_luong + $newQuantity;
+                }
+
+                if ($finalQuantity > (int) $targetVariant->so_luong_kho) {
+                    DB::rollBack();
+                    return response()->json([
+                        'status'  => 'error',
+                        'message' => "Số lượng vượt quá tồn kho hiện có ({$targetVariant->so_luong_kho}).",
+                    ], 409);
+                }
+
+                if ($existingTargetItem) {
+                    DB::table('chitietgiohang')
+                        ->where('ma_gio_hang', $cart->ma_gio_hang)
+                        ->where('ma_bien_the', $targetVariantId)
+                        ->update(['so_luong' => $finalQuantity]);
+
+                    DB::table('chitietgiohang')
+                        ->where('ma_gio_hang', $cart->ma_gio_hang)
+                        ->where('ma_bien_the', $currentVariantId)
+                        ->delete();
+                } else {
+                    DB::table('chitietgiohang')
+                        ->where('ma_gio_hang', $cart->ma_gio_hang)
+                        ->where('ma_bien_the', $currentVariantId)
+                        ->update([
+                            'ma_bien_the' => $targetVariantId,
+                            'so_luong'    => $finalQuantity,
+                        ]);
+                }
             }
-
-            $exists = DB::table('chitietgiohang')
-                ->where('ma_gio_hang', $cart->ma_gio_hang)
-                ->where('ma_bien_the', $variantId)
-                ->lockForUpdate()
-                ->exists();
-
-            if (!$exists) {
-                DB::rollBack();
-                return response()->json(['message' => 'San pham khong co trong gio hang'], 404);
-            }
-
-            DB::table('chitietgiohang')
-                ->where('ma_gio_hang', $cart->ma_gio_hang)
-                ->where('ma_bien_the', $variantId)
-                ->update(['so_luong' => $newQuantity]);
 
             $cart->update(['ngay_cap_nhat' => now()]);
             DB::commit();
 
             return response()->json([
-                'message'      => 'Da cap nhat san pham trong gio hang',
-                'ma_bien_the'  => $variantId,
-                'so_luong_moi' => $newQuantity,
+                'status'         => 'success',
+                'message'        => 'Da cap nhat san pham trong gio hang',
+                'ma_bien_the_cu' => $currentVariantId,
+                'ma_bien_the'    => $targetVariantId,
+                'so_luong_moi'   => $finalQuantity,
+                'kich_co'        => $targetVariant->kich_co,
+                'mau_sac'        => $targetVariant->mau_sac,
             ], 200);
         } catch (\Throwable $e) {
             DB::rollBack();
 
             return response()->json([
                 'status'  => 'error',
-                'message' => 'Không thể cập nhật số lượng giỏ hàng.',
+                'message' => 'Không thể cập nhật sản phẩm trong giỏ hàng.',
             ], 500);
         }
     }

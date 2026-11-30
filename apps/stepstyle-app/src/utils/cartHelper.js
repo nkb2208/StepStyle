@@ -150,8 +150,8 @@ export const updateActiveCartItem = async (variantId, newQty, extra = {}) => {
         return { status: "success", data: cart };
     }
 
-    // Backend chỉ lưu (ma_gio_hang, ma_bien_the, so_luong), không nhận kich_co/mau_sac
-    return updateCartItem(null, variantId, newQty);
+    // Truyền đầy đủ ma_bien_the_moi / kich_co / mau_sac (nếu có) lên PUT /api/cart/update
+    return updateCartItem(null, variantId, newQty, extra);
 };
 
 export const removeActiveCartItem = async (variantId) => {
@@ -213,24 +213,13 @@ export const switchActiveCartVariant = async (oldVariantId, targetProduct, quant
         saveGuestCart({ items: remaining });
         return { status: "success", data: { ma_gio_hang: "guest", items: remaining } };
     }
-    const currentCartRes = await getMyCart();
-    const currentItems = currentCartRes?.data?.items || [];
-    const existingTarget = currentItems.find((i) => Number(i.ma_bien_the) === newVariantId);
 
-    if (existingTarget) {
-        const mergedQty = Math.min(Number(existingTarget.so_luong || 0) + safeQty, safeMaxStock);
-        await updateCartItem(null, newVariantId, mergedQty);
-    } else {
-        await addToCart(
-            null,
-            targetProduct.ma_san_pham || 1,
-            newVariantId,
-            safeQty,
-            targetProduct.don_gia
-        );
-    }
-    await removeCartItem(null, oldVariantId);
-    return { status: "success" };
+    // Gọi trực tiếp PUT /api/cart/update (CartController::updateCartItem) để đổi size/màu nguyên tử
+    return updateCartItem(null, oldVariantId, safeQty, {
+        ma_bien_the_moi: newVariantId,
+        kich_co: String(targetProduct.kich_co || ""),
+        mau_sac: targetProduct.mau_sac || "",
+    });
 };
 
 export const showToast = (message = "Đã thêm vào giỏ hàng", type = "success") => {

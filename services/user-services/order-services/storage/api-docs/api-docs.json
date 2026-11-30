@@ -2,7 +2,6 @@
     "openapi": "3.0.0",
     "info": {
         "title": "StepStyle Order & Payment Service API",
-        "description": "Tài liệu OpenAPI cho dịch vụ Giỏ hàng, Đặt hàng, Thanh toán (COD / VietQR / MoMo / VNPay) và Xác minh mua hàng của StepStyle. Nhấn nút **Authorize** ở góc trên bên phải và dán JWT Access Token (lấy từ Auth Service `/api/auth/login`) để chạy thử trực tiếp các API cần đăng nhập.",
         "version": "1.1.0"
     },
     "servers": [
@@ -145,8 +144,8 @@
                 "tags": [
                     "Cart"
                 ],
-                "summary": "Cập nhật số lượng sản phẩm trong giỏ hàng (có khóa dòng chống ghi đè đồng thời)",
-                "operationId": "428871be4a426efbe236c0d2714233b2",
+                "summary": "Cập nhật số lượng, kích cỡ hoặc màu sắc sản phẩm trong giỏ hàng (updateCartItem)",
+                "operationId": "fe6c76c53afb87e841550f1ee8dbc153",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -163,13 +162,32 @@
                                         "nullable": true
                                     },
                                     "ma_bien_the": {
+                                        "description": "Mã biến thể hiện tại trong giỏ",
                                         "type": "integer",
                                         "example": 1
+                                    },
+                                    "ma_bien_the_moi": {
+                                        "description": "Mã biến thể mới muốn chuyển sang (cùng sản phẩm)",
+                                        "type": "integer",
+                                        "example": 2,
+                                        "nullable": true
                                     },
                                     "so_luong": {
                                         "type": "integer",
                                         "example": 2,
                                         "minimum": 1
+                                    },
+                                    "kich_co": {
+                                        "description": "Kích cỡ mới muốn chuyển sang (cùng sản phẩm)",
+                                        "type": "string",
+                                        "example": "41",
+                                        "nullable": true
+                                    },
+                                    "mau_sac": {
+                                        "description": "Màu sắc mới muốn chuyển sang (cùng sản phẩm)",
+                                        "type": "string",
+                                        "example": "Trắng",
+                                        "nullable": true
                                     }
                                 },
                                 "type": "object"
@@ -179,7 +197,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "Cập nhật thành công"
+                        "description": "Cập nhật số lượng / phân loại thành công"
                     },
                     "401": {
                         "description": "Chưa đăng nhập"
@@ -188,10 +206,13 @@
                         "description": "Không có quyền sở hữu"
                     },
                     "404": {
-                        "description": "Không tìm thấy giỏ hàng hoặc sản phẩm"
+                        "description": "Không tìm thấy giỏ hàng, sản phẩm hoặc biến thể đích"
                     },
                     "409": {
                         "description": "Số lượng vượt quá tồn kho"
+                    },
+                    "422": {
+                        "description": "Biến thể mới không thuộc cùng sản phẩm hoặc dữ liệu không hợp lệ"
                     }
                 },
                 "security": [
@@ -307,6 +328,12 @@
                                         "description": "1=COD, 2=Chuyển khoản ngân hàng (VietQR), 3=MoMo, 4=VNPay",
                                         "type": "integer",
                                         "example": 1
+                                    },
+                                    "ma_doi_tac_van_chuyen": {
+                                        "description": "Mã đối tác vận chuyển đang bật do Admin cấu hình (ghtk, ghn, jnt, viettelpost)",
+                                        "type": "string",
+                                        "example": "ghtk",
+                                        "nullable": true
                                     },
                                     "code_giam_gia": {
                                         "type": "string",
@@ -1135,13 +1162,11 @@
         "securitySchemes": {
             "bearerAuth": {
                 "type": "http",
-                "description": "Nhập JWT Access Token từ Auth Service (chỉ cần dán token, Swagger tự thêm tiền tố Bearer).",
                 "bearerFormat": "JWT",
                 "scheme": "bearer"
             },
             "internalApiKey": {
                 "type": "apiKey",
-                "description": "Khóa nội bộ BẮT BUỘC (khớp biến môi trường INTERNAL_API_KEY) dùng cho giao tiếp giữa các microservice.",
                 "name": "X-Internal-Api-Key",
                 "in": "header"
             }

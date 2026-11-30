@@ -90,7 +90,7 @@ final class OrderServiceApiSpec
     #[OA\Put(
         path: '/api/cart/update',
         tags: ['Cart'],
-        summary: 'Cập nhật số lượng sản phẩm trong giỏ hàng (có khóa dòng chống ghi đè đồng thời)',
+        summary: 'Cập nhật số lượng, kích cỡ hoặc màu sắc sản phẩm trong giỏ hàng (updateCartItem)',
         security: [['bearerAuth' => []]],
         requestBody: new OA\RequestBody(
             required: true,
@@ -98,20 +98,24 @@ final class OrderServiceApiSpec
                 required: ['ma_bien_the', 'so_luong'],
                 properties: [
                     new OA\Property(property: 'ma_nguoi_dung', type: 'integer', nullable: true, example: 1),
-                    new OA\Property(property: 'ma_bien_the', type: 'integer', example: 1),
+                    new OA\Property(property: 'ma_bien_the', type: 'integer', example: 1, description: 'Mã biến thể hiện tại trong giỏ'),
+                    new OA\Property(property: 'ma_bien_the_moi', type: 'integer', nullable: true, example: 2, description: 'Mã biến thể mới muốn chuyển sang (cùng sản phẩm)'),
                     new OA\Property(property: 'so_luong', type: 'integer', minimum: 1, example: 2),
+                    new OA\Property(property: 'kich_co', type: 'string', nullable: true, example: '41', description: 'Kích cỡ mới muốn chuyển sang (cùng sản phẩm)'),
+                    new OA\Property(property: 'mau_sac', type: 'string', nullable: true, example: 'Trắng', description: 'Màu sắc mới muốn chuyển sang (cùng sản phẩm)'),
                 ]
             )
         ),
         responses: [
-            new OA\Response(response: 200, description: 'Cập nhật thành công'),
+            new OA\Response(response: 200, description: 'Cập nhật số lượng / phân loại thành công'),
             new OA\Response(response: 401, description: 'Chưa đăng nhập'),
             new OA\Response(response: 403, description: 'Không có quyền sở hữu'),
-            new OA\Response(response: 404, description: 'Không tìm thấy giỏ hàng hoặc sản phẩm'),
+            new OA\Response(response: 404, description: 'Không tìm thấy giỏ hàng, sản phẩm hoặc biến thể đích'),
             new OA\Response(response: 409, description: 'Số lượng vượt quá tồn kho'),
+            new OA\Response(response: 422, description: 'Biến thể mới không thuộc cùng sản phẩm hoặc dữ liệu không hợp lệ'),
         ]
     )]
-    public function updateQuantity(): void {}
+    public function updateCartItem(): void {}
 
     #[OA\Delete(
         path: '/api/cart/remove',
@@ -165,6 +169,7 @@ final class OrderServiceApiSpec
                     new OA\Property(property: 'so_dien_thoai_nhan', type: 'string', example: '0901234567'),
                     new OA\Property(property: 'dia_chi_giao_hang', type: 'string', example: '123 Nguyễn Huệ, Q.1, TP.HCM'),
                     new OA\Property(property: 'ma_phuong_thuc', type: 'integer', example: 1, description: '1=COD, 2=Chuyển khoản ngân hàng (VietQR), 3=MoMo, 4=VNPay'),
+                    new OA\Property(property: 'ma_doi_tac_van_chuyen', type: 'string', nullable: true, example: 'ghtk', description: 'Mã đối tác vận chuyển đang bật do Admin cấu hình (ghtk, ghn, jnt, viettelpost)'),
                     new OA\Property(property: 'code_giam_gia', type: 'string', nullable: true, example: null),
                     new OA\Property(property: 'ghi_chu', type: 'string', nullable: true, example: 'Giao giờ hành chính'),
                     new OA\Property(
