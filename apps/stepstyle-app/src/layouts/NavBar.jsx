@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { clearAfterSalesContext } from '../services/afterSalesService';
 
 const readAuthState = () => {
     const token = localStorage.getItem('token');
@@ -56,6 +57,7 @@ function NavBar(){
         localStorage.removeItem("token");
         localStorage.removeItem("refreshToken");
         localStorage.removeItem("user");
+        clearAfterSalesContext();
         setIsOpen(false);
         setMobileMenuOpen(false);
         setAuthState({ isLoggedIn: false, user: null });
@@ -154,6 +156,12 @@ function NavBar(){
                                                 <polyline points="10 9 9 9 8 9"></polyline>
                                             </svg>
                                             <p>Đơn hàng</p>
+                                        </Link>
+                                        <Link to='/after-sales' className='hover:bg-gray-100 p-2.5 rounded-xl flex gap-2.5 items-center text-sm'>
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+                                            </svg>
+                                            <p>Hậu mãi & Đổi trả</p>
                                         </Link>
 
                                         <button onClick={handleLogout} className='hover:bg-red-50 p-2.5 rounded-xl text-red-500 flex gap-2.5 items-center text-sm cursor-pointer text-left'>
@@ -266,6 +274,9 @@ function NavBar(){
                                 </Link>
                                 <Link to='/order' className='block px-3 py-2.5 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-50'>
                                     Đơn hàng của tôi
+                                </Link>
+                                <Link to='/after-sales' className='block px-3 py-2.5 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-50'>
+                                    Hậu mãi & Đổi trả
                                 </Link>
                                 <button
                                     type="button"

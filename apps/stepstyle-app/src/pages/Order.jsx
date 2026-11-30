@@ -11,6 +11,13 @@ import {
 } from "../services/orderApiService";
 import { FALLBACK_PRODUCT_IMAGE } from "../services/storefrontProductService";
 import { isCustomerLoggedIn, showToast } from "../utils/cartHelper";
+import {
+    REQUEST_STATUSES,
+    REQUEST_TYPES,
+    listAfterSalesRequests,
+    listReviews,
+    saveAfterSalesContext,
+} from "../services/afterSalesService";
 
 const STATUS_TABS = [
     { key: "ALL", label: "Tất cả" },
@@ -66,6 +73,9 @@ function Order() {
     const [openOrderId, setOpenOrderId] = useState(null);
     const [busyOrderId, setBusyOrderId] = useState(null);
     const [confirmModalOrder, setConfirmModalOrder] = useState(null);
+    const [customerUserId, setCustomerUserId] = useState(null);
+    const [userReviews, setUserReviews] = useState([]);
+    const [userRequests, setUserRequests] = useState([]);
 
     const loadOrders = async () => {
         if (!isCustomerLoggedIn()) {
@@ -79,6 +89,21 @@ function Order() {
             const data = await getMyOrders();
             const list = Array.isArray(data?.data) ? data.data : [];
             setOrders(list);
+
+            const uid = list[0]?.ma_nguoi_dung ? Number(list[0].ma_nguoi_dung) : null;
+            if (uid) {
+                setCustomerUserId(uid);
+                saveAfterSalesContext({ userId: uid, orders: list });
+                const [revs, reqs] = await Promise.all([
+                    listReviews({ ma_nguoi_dung: uid }).catch(() => []),
+                    listAfterSalesRequests({ ma_nguoi_dung: uid }).catch(() => []),
+                ]);
+                setUserReviews(revs);
+                setUserRequests(reqs);
+            } else {
+                setUserReviews([]);
+                setUserRequests([]);
+            }
         } catch (error) {
             console.error("Lỗi tải đơn hàng:", error);
             if (error?.response?.status === 401) {
@@ -185,6 +210,7 @@ function Order() {
     const handleGoToRating = (order, item = null) => {
         const targetItem = item || order.items?.[0] || null;
         const productId = targetItem?.ma_san_pham || "";
+        const uid = order.ma_nguoi_dung || customerUserId || null;
         const query = new URLSearchParams({
             orderId: String(order.ma_don_hang),
             ...(productId ? { productId: String(productId) } : {}),
@@ -193,17 +219,65 @@ function Order() {
         navigate(`/rating?${query}`, {
             state: {
                 order,
+                item: targetItem,
                 productId: productId ? Number(productId) : null,
+                userId: uid ? Number(uid) : null,
             },
         });
     };
+
+    const handleGoToAfterSales = (order = null, item = null, initialType = null) => {
+        const uid = order?.ma_nguoi_dung || customerUserId || null;
+        const type =
+            initialType ||
+            (order?.trang_thai_don_hang === "DELIVERED" ? "EXCHANGE" : "SUPPORT");
+        const params = new URLSearchParams();
+        if (order?.ma_don_hang) params.set("orderId", String(order.ma_don_hang));
+        if (item?.ma_bien_the) params.set("variantId", String(item.ma_bien_the));
+        if (type) params.set("type", type);
+        const qs = params.toString();
+
+        navigate(qs ? `/after-sales?${qs}` : "/after-sales", {
+            state: {
+                order: order || undefined,
+                orders,
+                item: item || undefined,
+                userId: uid ? Number(uid) : null,
+                initialType: type,
+            },
+        });
+    };
+
+    const findReviewForOrderProduct = (orderId, productId) =>
+        userReviews.find(
+            (r) =>
+                Number(r.ma_don_hang) === Number(orderId) &&
+                Number(r.ma_san_pham) === Number(productId)
+        ) || null;
+
+    const getOrderRequests = (orderId) =>
+        userRequests.filter((r) => Number(r.ma_don_hang) === Number(orderId));
 
     return (
         <div className="min-h-screen flex flex-col bg-gray-100">
             <NavBar />
 
             <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10 flex-1">
-                <p className="text-2xl sm:text-3xl font-bold text-gray-900">Đơn hàng của tôi</p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-2xl sm:text-3xl font-bold text-gray-900">Đơn hàng của tôi</p>
+                    <button
+                        type="button"
+                        onClick={() => handleGoToAfterSales(null, null, "EXCHANGE")}
+                        className="cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-orange-200 text-orange-600 hover:bg-orange-50 text-xs sm:text-sm font-bold shadow-2xs transition w-fit"
+                    >
+                        <span>Hậu mãi & Đổi trả</span>
+                        {userRequests.length > 0 && (
+                            <span className="px-1.5 py-0.5 text-[11px] rounded-full bg-orange-500 text-white">
+                                {userRequests.length}
+                            </span>
+                        )}
+                    </button>
+                </div>
 
                 {/* Shopee-style status tabs */}
                 <div className="mt-4 bg-white rounded-xl shadow-2xs overflow-x-auto">
@@ -254,6 +328,8 @@ function Order() {
                             const isBusy = busyOrderId === order.ma_don_hang;
                             const isShipped = order.trang_thai_don_hang === "SHIPPED";
                             const isDelivered = order.trang_thai_don_hang === "DELIVERED";
+                            const orderReqs = getOrderRequests(order.ma_don_hang);
+                            const latestReq = orderReqs[0] || null;
 
                             return (
                                 <div
@@ -278,6 +354,17 @@ function Order() {
                                                 >
                                                     {getOrderStatusText(order.trang_thai_don_hang)}
                                                 </span>
+                                                {latestReq && (
+                                                    <span
+                                                        className={`px-2.5 py-0.5 rounded-xl text-[11px] font-bold ${
+                                                            REQUEST_STATUSES[latestReq.trang_thai]?.badge ||
+                                                            "bg-indigo-100 text-indigo-700"
+                                                        }`}
+                                                    >
+                                                        {REQUEST_TYPES[latestReq.loai_yeu_cau]?.shortLabel || latestReq.loai_yeu_cau}:{" "}
+                                                        {REQUEST_STATUSES[latestReq.trang_thai]?.label || latestReq.trang_thai}
+                                                    </span>
+                                                )}
                                             </div>
 
                                             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-500 font-semibold text-xs sm:text-sm">
@@ -357,15 +444,36 @@ function Order() {
                                                             {Number(item.don_gia).toLocaleString("vi-VN")} đ
                                                         </p>
 
-                                                        {isDelivered && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleGoToRating(order, item)}
-                                                                className="cursor-pointer px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-orange-500 hover:bg-orange-600 text-white transition"
-                                                            >
-                                                                Đánh giá
-                                                            </button>
-                                                        )}
+                                                        {isDelivered && (() => {
+                                                            const reviewed = findReviewForOrderProduct(
+                                                                order.ma_don_hang,
+                                                                item.ma_san_pham
+                                                            );
+                                                            return (
+                                                                <div className="flex flex-wrap items-center gap-2">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleGoToRating(order, item)}
+                                                                        className={`cursor-pointer px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition ${
+                                                                            reviewed
+                                                                                ? "bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100"
+                                                                                : "bg-orange-500 hover:bg-orange-600 text-white"
+                                                                        }`}
+                                                                    >
+                                                                        {reviewed ? `Đã đánh giá ${reviewed.so_sao}★` : "Đánh giá"}
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            handleGoToAfterSales(order, item, "EXCHANGE")
+                                                                        }
+                                                                        className="cursor-pointer px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition"
+                                                                    >
+                                                                        Đổi / Trả
+                                                                    </button>
+                                                                </div>
+                                                            );
+                                                        })()}
                                                     </div>
                                                 </div>
                                             ))}
@@ -411,28 +519,61 @@ function Order() {
                                                         <p className="text-xs text-gray-500">
                                                             Nhấn <b>Đã nhận được hàng</b> sau khi bạn đã kiểm tra sản phẩm.
                                                         </p>
-                                                        <button
-                                                            type="button"
-                                                            disabled={isBusy}
-                                                            onClick={() => setConfirmModalOrder(order)}
-                                                            className="w-full sm:w-auto cursor-pointer px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm sm:text-base rounded-xl shadow-xs transition disabled:opacity-50"
-                                                        >
-                                                            {isBusy ? "Đang xác nhận..." : "Đã nhận được hàng"}
-                                                        </button>
+                                                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleGoToAfterSales(order, null, "SUPPORT")}
+                                                                className="flex-1 sm:flex-none cursor-pointer px-4 py-2.5 border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold text-xs sm:text-sm rounded-xl transition"
+                                                            >
+                                                                Yêu cầu hỗ trợ
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                disabled={isBusy}
+                                                                onClick={() => setConfirmModalOrder(order)}
+                                                                className="flex-1 sm:flex-none cursor-pointer px-6 py-2.5 bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition disabled:opacity-50"
+                                                            >
+                                                                {isBusy ? "Đang xác nhận..." : "Đã nhận được hàng"}
+                                                            </button>
+                                                        </div>
                                                     </>
                                                 )}
 
                                                 {isDelivered && (
                                                     <>
                                                         <p className="text-xs text-emerald-600 font-medium">
-                                                            ✓ Đơn hàng đã giao thành công. Hãy chia sẻ cảm nhận của bạn về sản phẩm!
+                                                            ✓ Đơn hàng đã giao thành công. Bạn có thể đánh giá sản phẩm hoặc gửi yêu cầu đổi/trả hàng.
+                                                        </p>
+                                                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleGoToAfterSales(order, order.items?.[0], "EXCHANGE")}
+                                                                className="flex-1 sm:flex-none cursor-pointer px-4 py-2.5 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs sm:text-sm rounded-xl transition"
+                                                            >
+                                                                Yêu cầu đổi / trả hàng
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleGoToRating(order)}
+                                                                className="flex-1 sm:flex-none cursor-pointer px-6 py-2.5 bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition"
+                                                            >
+                                                                Đánh giá
+                                                            </button>
+                                                        </div>
+                                                    </>
+                                                )}
+
+                                                {order.trang_thai_don_hang === "PROCESSING" && (
+                                                    <>
+                                                        <p className="text-xs text-gray-500">
+                                                            Đơn hàng đang được chuẩn bị. Cần giải đáp? Hãy gửi yêu cầu hỗ trợ.
                                                         </p>
                                                         <button
                                                             type="button"
-                                                            onClick={() => handleGoToRating(order)}
-                                                            className="w-full sm:w-auto cursor-pointer px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm sm:text-base rounded-xl shadow-xs transition"
+                                                            onClick={() => handleGoToAfterSales(order, null, "SUPPORT")}
+                                                            className="w-full sm:w-auto cursor-pointer px-4 py-2.5 border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold text-xs sm:text-sm rounded-xl transition"
                                                         >
-                                                            Đánh giá
+                                                            Yêu cầu hỗ trợ
                                                         </button>
                                                     </>
                                                 )}
@@ -461,14 +602,23 @@ function Order() {
                                                                 </button>
                                                             )}
 
-                                                        <button
-                                                            type="button"
-                                                            disabled={isBusy}
-                                                            onClick={() => handleCancelOrder(order.ma_don_hang)}
-                                                            className="cursor-pointer w-full font-bold p-3 bg-red-400 hover:bg-red-500 text-white text-sm sm:text-base rounded-xl disabled:opacity-50"
-                                                        >
-                                                            {isBusy ? "Đang hủy..." : "Hủy đơn"}
-                                                        </button>
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleGoToAfterSales(order, null, "SUPPORT")}
+                                                                className="cursor-pointer w-full font-bold p-3 border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700 text-sm sm:text-base rounded-xl"
+                                                            >
+                                                                Yêu cầu hỗ trợ
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                disabled={isBusy}
+                                                                onClick={() => handleCancelOrder(order.ma_don_hang)}
+                                                                className="cursor-pointer w-full font-bold p-3 bg-red-400 hover:bg-red-500 text-white text-sm sm:text-base rounded-xl disabled:opacity-50"
+                                                            >
+                                                                {isBusy ? "Đang hủy..." : "Hủy đơn"}
+                                                            </button>
+                                                        </div>
                                                     </div>
                                                 )}
                                             </div>
