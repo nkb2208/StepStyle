@@ -7,7 +7,6 @@ use OpenApi\Attributes as OA;
 #[OA\Info(
     version: '1.1.0',
     title: 'StepStyle Order & Payment Service API',
-    description: 'Tài liệu OpenAPI cho dịch vụ Giỏ hàng, Đặt hàng, Thanh toán (COD / VietQR / MoMo / VNPay) và Xác minh mua hàng của StepStyle. Nhấn nút **Authorize** ở góc trên bên phải và dán JWT Access Token (lấy từ Auth Service `/api/auth/login`) để chạy thử trực tiếp các API cần đăng nhập.'
 )]
 #[OA\Server(url: 'http://localhost:8000', description: 'Docker / Localhost (8000)')]
 #[OA\Server(url: 'http://127.0.0.1:8000', description: 'Local Artisan Serve (127.0.0.1:8000)')]
