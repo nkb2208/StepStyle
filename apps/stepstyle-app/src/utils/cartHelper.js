@@ -17,7 +17,6 @@ export const getGuestCart = () => {
             return parsed;
         }
     } catch {
-        // Ignore corrupted guest cart storage
     }
     return { ma_gio_hang: "guest", items: [] };
 };
@@ -214,8 +213,6 @@ export const switchActiveCartVariant = async (oldVariantId, targetProduct, quant
         saveGuestCart({ items: remaining });
         return { status: "success", data: { ma_gio_hang: "guest", items: remaining } };
     }
-
-    // Kiểm tra biến thể đích đã có trong giỏ server chưa để gộp số lượng hợp lệ theo tồn kho
     const currentCartRes = await getMyCart();
     const currentItems = currentCartRes?.data?.items || [];
     const existingTarget = currentItems.find((i) => Number(i.ma_bien_the) === newVariantId);
@@ -232,8 +229,6 @@ export const switchActiveCartVariant = async (oldVariantId, targetProduct, quant
             targetProduct.don_gia
         );
     }
-
-    // Chỉ xóa biến thể cũ sau khi biến thể mới đã cập nhật thành công
     await removeCartItem(null, oldVariantId);
     return { status: "success" };
 };
@@ -305,14 +300,12 @@ export const quickAddToCart = async (product, quantity = 1) => {
     try {
         saveVariantMetadata(product);
 
-        // Khách vãng lai: lưu giỏ hàng cục bộ trên trình duyệt, không gọi API yêu cầu đăng nhập
         if (!isCustomerLoggedIn()) {
             const response = addItemToGuestCart(product, quantity);
             showToast("Đã thêm vào giỏ hàng");
             return response;
         }
 
-        // Đã đăng nhập: lưu lên Backend gắn với đúng tài khoản đang đăng nhập
         try {
             const response = await addToCart(
                 null,
@@ -324,7 +317,6 @@ export const quickAddToCart = async (product, quantity = 1) => {
             showToast("Đã thêm vào giỏ hàng");
             return response;
         } catch (apiError) {
-            // Nếu token hết hạn/không hợp lệ và không refresh được -> fallback về giỏ khách vãng lai
             if (apiError?.response?.status === 401) {
                 localStorage.removeItem("token");
                 localStorage.removeItem("refreshToken");

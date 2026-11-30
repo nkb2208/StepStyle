@@ -1,7 +1,6 @@
 import axios from 'axios';
 import { refreshToken as requestRefreshToken } from './authService';
 
-// Tách riêng biến môi trường API Order phía khách hàng (Laravel Order Service)
 const orderApiClient = axios.create({
   baseURL: import.meta.env.VITE_CUSTOMER_ORDER_API_URL || 'http://127.0.0.1:8000/api',
   headers: {

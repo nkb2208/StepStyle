@@ -14,10 +14,6 @@ class CartController extends Controller
     {
     }
 
-    /**
-     * Thêm sản phẩm vào giỏ hàng (không trừ tồn kho, chỉ kiểm tra đủ tồn kho).
-     * Dùng Transaction + lockForUpdate để tránh mất số lượng hoặc trùng bản ghi khi gửi đồng thời.
-     */
     public function addToCart(Request $request)
     {
         [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);

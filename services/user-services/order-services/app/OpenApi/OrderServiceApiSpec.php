@@ -7,7 +7,6 @@ use OpenApi\Attributes as OA;
 #[OA\Info(
     version: '1.1.0',
     title: 'StepStyle Order & Payment Service API',
-    description: 'Tài liệu OpenAPI cho dịch vụ Giỏ hàng, Đặt hàng, Thanh toán (COD / VietQR / MoMo / VNPay) và Xác minh mua hàng của StepStyle. Nhấn nút **Authorize** ở góc trên bên phải và dán JWT Access Token (lấy từ Auth Service `/api/auth/login`) để chạy thử trực tiếp các API cần đăng nhập.'
 )]
 #[OA\Server(url: 'http://localhost:8000', description: 'Docker / Localhost (8000)')]
 #[OA\Server(url: 'http://127.0.0.1:8000', description: 'Local Artisan Serve (127.0.0.1:8000)')]
@@ -16,14 +15,12 @@ use OpenApi\Attributes as OA;
     type: 'http',
     scheme: 'bearer',
     bearerFormat: 'JWT',
-    description: 'Nhập JWT Access Token từ Auth Service (chỉ cần dán token, Swagger tự thêm tiền tố Bearer).'
 )]
 #[OA\SecurityScheme(
     securityScheme: 'internalApiKey',
     type: 'apiKey',
     in: 'header',
     name: 'X-Internal-Api-Key',
-    description: 'Khóa nội bộ BẮT BUỘC (khớp biến môi trường INTERNAL_API_KEY) dùng cho giao tiếp giữa các microservice.'
 )]
 #[OA\Tag(name: 'Cart', description: 'Quản lý giỏ hàng (CartController)')]
 #[OA\Tag(name: 'Orders', description: 'Vòng đời đơn hàng khách hàng (OrderController)')]
