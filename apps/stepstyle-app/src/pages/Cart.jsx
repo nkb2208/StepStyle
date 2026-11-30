@@ -3,6 +3,7 @@ import NavBar from "../layouts/NavBar";
 import { Link } from "react-router-dom";
 import { useState, useEffect, useMemo } from "react";
 import {
+    isCustomerLoggedIn,
     loadActiveCart,
     updateActiveCartItem,
     removeActiveCartItem,
@@ -15,10 +16,17 @@ import {
     getEffectivePrice,
     FALLBACK_PRODUCT_IMAGE,
 } from "../services/storefrontProductService";
+import { getPublicSettings } from "../services/storefrontSettingsService";
+import { getMembership } from "../services/loyaltyService";
+
+const DEFAULT_BASE_SHIPPING_FEE = 35000;
+const DEFAULT_FREE_SHIPPING_THRESHOLD = 500000;
 
 function Cart() {
     const [cart, setCart] = useState(null);
     const [products, setProducts] = useState([]);
+    const [storeSettings, setStoreSettings] = useState(null);
+    const [membership, setMembership] = useState(null);
     const [loading, setLoading] = useState(true);
     const [updatingVariantId, setUpdatingVariantId] = useState(null);
     const [metadata, setMetadata] = useState(() => {
@@ -29,8 +37,6 @@ function Cart() {
             return {};
         }
     });
-
-    // Ánh xạ ma_bien_the -> { product, variant } từ dữ liệu thực trong DB
     const variantLookup = useMemo(() => {
         const map = {};
         for (const product of products) {
@@ -45,17 +51,26 @@ function Cart() {
     const loadCartAndCatalog = async () => {
         try {
             setLoading(true);
-            const [cartRes, prodList] = await Promise.all([
+            const [cartRes, prodList, settingsRes, membershipRes] = await Promise.all([
                 loadActiveCart(),
                 getPublicProducts().catch((err) => {
                     console.error("Lỗi tải danh sách sản phẩm từ DB:", err);
                     return [];
                 }),
+                getPublicSettings().catch((err) => {
+                    console.error("Lỗi tải cấu hình cửa hàng:", err);
+                    return null;
+                }),
+                isCustomerLoggedIn()
+                    ? getMembership().catch(() => null)
+                    : Promise.resolve(null),
             ]);
+
+            if (settingsRes) setStoreSettings(settingsRes);
+            if (membershipRes) setMembership(membershipRes);
 
             if (Array.isArray(prodList)) {
                 setProducts(prodList);
-                // Đồng bộ lại metadata localStorage theo dữ liệu mới nhất từ DB
                 const freshMap = {};
                 for (const p of prodList) {
                     const price = getEffectivePrice(p);
@@ -116,12 +131,14 @@ function Cart() {
             const currentColor = variant.mau_sac || colors[0] || "";
             const sizesForColor = variants.filter((v) => !currentColor || v.mau_sac === currentColor);
             const effectivePrice = getEffectivePrice(product);
+            const hasValidPrice = Number.isFinite(effectivePrice) && effectivePrice > 0;
 
             return {
                 ma_san_pham: product.ma_san_pham,
                 ten_san_pham: product.ten_san_pham,
                 thuong_hieu: product.danh_muc?.ten_danh_muc || "StepStyle",
-                don_gia: effectivePrice,
+                don_gia: hasValidPrice ? effectivePrice : null,
+                hasValidPrice,
                 kich_co: String(variant.kich_co || ""),
                 mau_sac: currentColor,
                 so_luong_kho: Number(variant.so_luong_kho ?? 0),
@@ -133,11 +150,16 @@ function Cart() {
             };
         }
 
+        const rawPrice = item.don_gia ?? fallbackMeta.don_gia;
+        const parsedPrice = rawPrice !== undefined && rawPrice !== null ? Number(rawPrice) : NaN;
+        const hasValidPrice = Number.isFinite(parsedPrice) && parsedPrice > 0;
+
         return {
             ma_san_pham: item.ma_san_pham || fallbackMeta.ma_san_pham || 1,
             ten_san_pham: item.ten_san_pham || fallbackMeta.ten_san_pham || `Sản phẩm #${variantId}`,
             thuong_hieu: item.thuong_hieu || fallbackMeta.thuong_hieu || "StepStyle",
-            don_gia: Number(item.don_gia ?? fallbackMeta.don_gia ?? 0),
+            don_gia: hasValidPrice ? parsedPrice : null,
+            hasValidPrice,
             kich_co: String(item.kich_co || fallbackMeta.kich_co || ""),
             mau_sac: item.mau_sac || fallbackMeta.mau_sac || "",
             so_luong_kho: 0,
@@ -157,11 +179,7 @@ function Cart() {
         }
         try {
             setUpdatingVariantId(item.ma_bien_the);
-            const info = getItemInfo(item);
-            await updateActiveCartItem(item.ma_bien_the, newQty, {
-                kich_co: info.kich_co,
-                mau_sac: info.mau_sac,
-            });
+            await updateActiveCartItem(item.ma_bien_the, newQty);
             await reloadCartOnly();
         } catch (error) {
             console.error("Lỗi cập nhật số lượng:", error);
@@ -174,8 +192,6 @@ function Cart() {
     const handleChangeColor = async (item, info, newColor) => {
         const candidates = info.allVariants.filter((v) => v.mau_sac === newColor);
         if (candidates.length === 0) return;
-
-        // Ưu tiên giữ nguyên size cũ nếu còn hàng, ngược lại chọn size đầu tiên còn hàng của màu mới
         const targetVariant =
             candidates.find((v) => String(v.kich_co) === String(info.kich_co) && Number(v.so_luong_kho) > 0) ||
             candidates.find((v) => Number(v.so_luong_kho) > 0) ||
@@ -248,11 +264,25 @@ function Cart() {
     };
 
     const totalItems = cart?.items?.reduce((acc, item) => acc + Number(item.so_luong || 0), 0) || 0;
+    const hasMissingPrice = (cart?.items || []).some((item) => !getItemInfo(item).hasValidPrice);
     const totalPrice =
         cart?.items?.reduce((acc, item) => {
             const info = getItemInfo(item);
             return acc + Number(item.so_luong || 0) * Number(info.don_gia || 0);
         }, 0) || 0;
+
+    const vipPercent = Math.max(0, Math.min(100, Number(membership?.phan_tram_giam || 0)));
+    const vipDiscount = Math.round((totalPrice * vipPercent) / 100);
+    const shippingFee = useMemo(() => {
+        if (totalItems === 0) return 0;
+        if (membership?.mien_phi_van_chuyen) return 0;
+        const base = Number(storeSettings?.base_shipping_fee ?? DEFAULT_BASE_SHIPPING_FEE);
+        const threshold = Number(
+            storeSettings?.free_shipping_threshold ?? DEFAULT_FREE_SHIPPING_THRESHOLD
+        );
+        return threshold > 0 && totalPrice >= threshold ? 0 : base;
+    }, [storeSettings, membership, totalItems, totalPrice]);
+    const grandTotal = Math.max(0, totalPrice + shippingFee - vipDiscount);
 
     return (
         <div className="bg-gray-100 flex flex-col min-h-screen">
@@ -411,7 +441,9 @@ function Cart() {
                                                     </div>
 
                                                     <div className="text-orange-400 font-bold text-sm sm:text-base">
-                                                        {(Number(item.so_luong || 0) * Number(info.don_gia || 0)).toLocaleString("vi-VN")} đ
+                                                        {info.hasValidPrice
+                                                            ? `${(Number(item.so_luong || 0) * Number(info.don_gia)).toLocaleString("vi-VN")} đ`
+                                                            : <span className="text-red-500 font-medium text-xs">Không có dữ liệu giá</span>}
                                                     </div>
                                                 </div>
                                             </div>
@@ -431,15 +463,30 @@ function Cart() {
                                 <p>{totalPrice.toLocaleString("vi-VN")} đ</p>
                             </div>
 
+                            {vipDiscount > 0 && (
+                                <div className="mt-2 flex items-center justify-between text-sm sm:text-base text-emerald-600">
+                                    <p>Ưu đãi VIP ({vipPercent}%)</p>
+                                    <p>-{vipDiscount.toLocaleString("vi-VN")} đ</p>
+                                </div>
+                            )}
+
                             <div className="mt-2 flex items-center justify-between text-sm sm:text-base">
                                 <p>Phí vận chuyển</p>
-                                <p className="font-bold text-green-500">Miễn phí</p>
+                                <p className={shippingFee === 0 ? "font-bold text-green-500" : "font-medium text-gray-800"}>
+                                    {shippingFee === 0 ? "Miễn phí" : `${shippingFee.toLocaleString("vi-VN")} đ`}
+                                </p>
                             </div>
 
                             <div className="mt-3 pt-3 border-t border-gray-100 text-base flex items-center justify-between">
                                 <p className="font-bold">Tổng cộng</p>
-                                <p className="text-orange-400 font-bold">{totalPrice.toLocaleString("vi-VN")} đ</p>
+                                <p className="text-orange-400 font-bold">{grandTotal.toLocaleString("vi-VN")} đ</p>
                             </div>
+
+                            {hasMissingPrice && (
+                                <p className="mt-3 text-xs text-red-500 bg-red-50 border border-red-200 rounded-lg p-2.5">
+                                    Một số sản phẩm chưa tải được giá bán từ hệ thống. Vui lòng tải lại trang trước khi thanh toán.
+                                </p>
+                            )}
 
                             <div className="mt-4">
                                 <form className="flex items-center gap-2 w-full" onSubmit={(e) => e.preventDefault()}>
@@ -454,7 +501,7 @@ function Cart() {
                                 </form>
                             </div>
 
-                            {totalItems > 0 ? (
+                            {totalItems > 0 && !hasMissingPrice ? (
                                 <Link
                                     to="/checkout"
                                     className="mt-4 rounded-xl w-full text-white bg-orange-500 hover:bg-orange-600 font-bold flex items-center justify-center px-4 py-3 transition"

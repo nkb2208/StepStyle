@@ -64,6 +64,7 @@ class CheckoutSecurityAndPaymentTest extends TestCase
             $table->string('ten_san_pham');
             $table->decimal('gia_goc', 15, 0)->default(0);
             $table->decimal('gia_khuyen_mai', 15, 0)->nullable();
+            $table->string('hinh_anh_dai_dien')->nullable();
             $table->string('trang_thai')->default('ACTIVE');
         });
 
@@ -72,6 +73,7 @@ class CheckoutSecurityAndPaymentTest extends TestCase
             $table->unsignedInteger('ma_san_pham');
             $table->string('kich_co', 20);
             $table->string('mau_sac', 50);
+            $table->string('hinh_anh_bien_the')->nullable();
             $table->unsignedInteger('so_luong_kho')->default(0);
         });
 
@@ -143,6 +145,7 @@ class CheckoutSecurityAndPaymentTest extends TestCase
 
         DB::table('phuongthucthanhtoan')->insert([
             ['ma_phuong_thuc' => 1, 'ten_phuong_thuc' => 'COD', 'kich_hoat' => 1],
+            ['ma_phuong_thuc' => 2, 'ten_phuong_thuc' => 'Chuyển khoản ngân hàng (VietQR)', 'kich_hoat' => 1],
             ['ma_phuong_thuc' => 3, 'ten_phuong_thuc' => 'MoMo', 'kich_hoat' => 1],
             ['ma_phuong_thuc' => 4, 'ten_phuong_thuc' => 'VNPay', 'kich_hoat' => 1],
         ]);
@@ -326,20 +329,8 @@ class CheckoutSecurityAndPaymentTest extends TestCase
         $this->withToken('token-c3')->postJson("/api/payments/{$orderId}/momo")->assertStatus(403);
         $this->withToken('token-c3')->postJson("/api/payments/{$orderId}/vnpay")->assertStatus(403);
 
-        // Customer 3 cannot call admin endpoints
-        $this->withToken('token-c3')->getJson('/api/admin/orders')->assertStatus(403);
-        $this->withToken('token-c3')->putJson("/api/admin/orders/{$orderId}/status", [
-            'trang_thai_don_hang' => 'PROCESSING',
-        ])->assertStatus(403);
-        $this->withToken('token-c3')->putJson("/api/admin/orders/{$orderId}/payment", [
-            'trang_thai_thanh_toan' => 'SUCCESS',
-        ])->assertStatus(403);
-
-        // Admin CAN call admin endpoints
-        $this->withToken('token-admin')->getJson('/api/admin/orders')->assertStatus(200);
-        $this->withToken('token-admin')->putJson("/api/admin/orders/{$orderId}/status", [
-            'trang_thai_don_hang' => 'PROCESSING',
-        ])->assertStatus(200);
+        // Admin CAN view customer's order detail
+        $this->withToken('token-admin')->getJson("/api/orders/{$orderId}")->assertStatus(200);
     }
 
     public function test_checkout_ignores_tampered_frontend_price_shipping_and_discount(): void
@@ -358,7 +349,9 @@ class CheckoutSecurityAndPaymentTest extends TestCase
         // Expected Voucher SAVE10: 10% of 400,000 = 40,000 (<= 50,000 max cap)
         // Expected total discount: 60,000
         // Expected tong_thanh_toan: 400,000 - 60,000 + 35,000 = 375,000
-        $res = $this->withToken('token-c3')->postJson('/api/orders/checkout', [
+        $res = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-tamper-001')
+            ->postJson('/api/orders/checkout', [
             'ma_nguoi_dung'      => 3,
             'ten_nguoi_nhan'     => 'Nguyễn Văn A',
             'so_dien_thoai_nhan' => '0901234567',
@@ -399,7 +392,9 @@ class CheckoutSecurityAndPaymentTest extends TestCase
         $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
 
         // Variant 1 has stock 5 (enough for qty 2), Variant 2 has stock 2 (NOT enough for qty 3)
-        $res = $this->withToken('token-c3')->postJson('/api/orders/checkout', [
+        $res = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-tamper-001')
+            ->postJson('/api/orders/checkout', [
             'ma_nguoi_dung'      => 3,
             'ten_nguoi_nhan'     => 'Nguyễn Văn A',
             'so_dien_thoai_nhan' => '0901234567',
@@ -425,7 +420,9 @@ class CheckoutSecurityAndPaymentTest extends TestCase
         $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
 
         // Place order for 2 units of variant 1 (stock 5 -> 3) with voucher 1 (used 0 -> 1)
-        $checkout = $this->withToken('token-c3')->postJson('/api/orders/checkout', [
+        $checkout = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-cancel-001')
+            ->postJson('/api/orders/checkout', [
             'ma_nguoi_dung'      => 3,
             'ten_nguoi_nhan'     => 'Nguyễn Văn A',
             'so_dien_thoai_nhan' => '0901234567',
@@ -461,7 +458,9 @@ class CheckoutSecurityAndPaymentTest extends TestCase
     {
         $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
 
-        $checkout = $this->withToken('token-c3')->postJson('/api/orders/checkout', [
+        $checkout = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-momo-001')
+            ->postJson('/api/orders/checkout', [
             'ma_nguoi_dung'      => 3,
             'ten_nguoi_nhan'     => 'Nguyễn Văn A',
             'so_dien_thoai_nhan' => '0901234567',
@@ -533,7 +532,9 @@ class CheckoutSecurityAndPaymentTest extends TestCase
     {
         $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
 
-        $checkout = $this->withToken('token-c3')->postJson('/api/orders/checkout', [
+        $checkout = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-vnpay-001')
+            ->postJson('/api/orders/checkout', [
             'ma_nguoi_dung'      => 3,
             'ten_nguoi_nhan'     => 'Nguyễn Văn A',
             'so_dien_thoai_nhan' => '0901234567',
@@ -623,7 +624,9 @@ class CheckoutSecurityAndPaymentTest extends TestCase
         $this->withToken('token-newbuyer')->getJson('/api/orders/user/3')->assertStatus(403);
 
         // Can checkout own order and view via /api/orders/me
-        $this->withToken('token-newbuyer')->postJson('/api/orders/checkout', [
+        $this->withToken('token-newbuyer')
+            ->withHeader('Idempotency-Key', 'test-idem-newbuyer-001')
+            ->postJson('/api/orders/checkout', [
             'ten_nguoi_nhan'     => 'Người mua mới',
             'so_dien_thoai_nhan' => '0911222333',
             'dia_chi_giao_hang'  => 'TP.HCM',
@@ -640,7 +643,9 @@ class CheckoutSecurityAndPaymentTest extends TestCase
     {
         $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
 
-        $checkout = $this->withToken('token-c3')->postJson('/api/orders/checkout', [
+        $checkout = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-confirm-001')
+            ->postJson('/api/orders/checkout', [
             'ma_nguoi_dung'      => 3,
             'ten_nguoi_nhan'     => 'Nguyễn Văn A',
             'so_dien_thoai_nhan' => '0901234567',
@@ -722,5 +727,168 @@ class CheckoutSecurityAndPaymentTest extends TestCase
             ->postJson('/api/orders/checkout', array_merge($payload, ['code_giam_gia' => null]))
             ->assertStatus(200);
         $this->assertNotSame($firstOrderId, (int) $second->json('data.ma_don_hang'));
+    }
+
+    public function test_checkout_requires_valid_idempotency_key(): void
+    {
+        $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
+
+        $payload = [
+            'ma_nguoi_dung'      => 3,
+            'ten_nguoi_nhan'     => 'Nguyễn Văn A',
+            'so_dien_thoai_nhan' => '0901234567',
+            'dia_chi_giao_hang'  => 'TP.HCM',
+            'ma_phuong_thuc'     => 1,
+            'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
+        ];
+
+        // Thiếu Header Idempotency-Key -> 422
+        $this->withToken('token-c3')
+            ->postJson('/api/orders/checkout', $payload)
+            ->assertStatus(422);
+
+        // Idempotency-Key quá ngắn / chứa ký tự không hợp lệ -> 422
+        $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'short')
+            ->postJson('/api/orders/checkout', $payload)
+            ->assertStatus(422);
+
+        $this->assertSame(0, DB::table('donhang')->count());
+    }
+
+    public function test_confirm_received_only_auto_marks_success_for_cod(): void
+    {
+        $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
+
+        // Tạo đơn MoMo (ma_phuong_thuc = 3) chưa thanh toán (PENDING)
+        $checkout = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-momo-confirm-001')
+            ->postJson('/api/orders/checkout', [
+                'ma_nguoi_dung'      => 3,
+                'ten_nguoi_nhan'     => 'Nguyễn Văn A',
+                'so_dien_thoai_nhan' => '0901234567',
+                'dia_chi_giao_hang'  => 'TP.HCM',
+                'ma_phuong_thuc'     => 3,
+                'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
+            ])->assertStatus(200);
+
+        $orderId = (int) $checkout->json('data.ma_don_hang');
+        DB::table('donhang')->where('ma_don_hang', $orderId)->update(['trang_thai_don_hang' => 'SHIPPED']);
+
+        // Xác nhận nhận hàng -> đơn chuyển DELIVERED nhưng thanh toán MoMo KHÔNG tự động nhảy sang SUCCESS
+        $this->withToken('token-c3')
+            ->putJson("/api/orders/{$orderId}/confirm-received")
+            ->assertStatus(200)
+            ->assertJsonPath('data.trang_thai_don_hang', 'DELIVERED')
+            ->assertJsonPath('data.payment.trang_thai_thanh_toan', 'PENDING');
+    }
+
+    public function test_payment_momo_and_vnpay_reject_mismatched_payment_method(): void
+    {
+        $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
+
+        // Tạo đơn COD (ma_phuong_thuc = 1)
+        $codCheckout = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-mismatch-cod-001')
+            ->postJson('/api/orders/checkout', [
+                'ma_nguoi_dung'      => 3,
+                'ten_nguoi_nhan'     => 'Nguyễn Văn A',
+                'so_dien_thoai_nhan' => '0901234567',
+                'dia_chi_giao_hang'  => 'TP.HCM',
+                'ma_phuong_thuc'     => 1,
+                'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
+            ])->assertStatus(200);
+
+        $codOrderId = (int) $codCheckout->json('data.ma_don_hang');
+
+        // Đơn COD gọi MoMo hoặc VNPay phải bị chặn 422
+        $this->withToken('token-c3')
+            ->postJson("/api/payments/{$codOrderId}/momo")
+            ->assertStatus(422);
+        $this->withToken('token-c3')
+            ->postJson("/api/payments/{$codOrderId}/vnpay")
+            ->assertStatus(422);
+
+        // Đơn MoMo (3) gọi VNPay phải bị chặn 422
+        $momoCheckout = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-mismatch-momo-001')
+            ->postJson('/api/orders/checkout', [
+                'ma_nguoi_dung'      => 3,
+                'ten_nguoi_nhan'     => 'Nguyễn Văn A',
+                'so_dien_thoai_nhan' => '0901234567',
+                'dia_chi_giao_hang'  => 'TP.HCM',
+                'ma_phuong_thuc'     => 3,
+                'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
+            ])->assertStatus(200);
+
+        $momoOrderId = (int) $momoCheckout->json('data.ma_don_hang');
+        $this->withToken('token-c3')
+            ->postJson("/api/payments/{$momoOrderId}/vnpay")
+            ->assertStatus(422);
+    }
+
+    public function test_verify_purchase_requires_internal_api_key(): void
+    {
+        $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
+
+        $checkout = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', 'test-idem-verify-001')
+            ->postJson('/api/orders/checkout', [
+                'ma_nguoi_dung'      => 3,
+                'ten_nguoi_nhan'     => 'Nguyễn Văn A',
+                'so_dien_thoai_nhan' => '0901234567',
+                'dia_chi_giao_hang'  => 'TP.HCM',
+                'ma_phuong_thuc'     => 1,
+                'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
+            ])->assertStatus(200);
+
+        $orderId = (int) $checkout->json('data.ma_don_hang');
+        DB::table('donhang')->where('ma_don_hang', $orderId)->update(['trang_thai_don_hang' => 'DELIVERED']);
+
+        // Thiếu X-Internal-Api-Key -> 401
+        $this->getJson("/api/internal/orders/{$orderId}/verify-purchase?ma_nguoi_dung=3&ma_san_pham=1")
+            ->assertStatus(401);
+
+        // Sai X-Internal-Api-Key -> 401
+        $this->withHeader('X-Internal-Api-Key', 'wrong-secret')
+            ->getJson("/api/internal/orders/{$orderId}/verify-purchase?ma_nguoi_dung=3&ma_san_pham=1")
+            ->assertStatus(401);
+
+        // Đúng X-Internal-Api-Key (config phpunit.xml) -> 200 eligible=true
+        $this->withHeader('X-Internal-Api-Key', 'test-internal-api-key')
+            ->getJson("/api/internal/orders/{$orderId}/verify-purchase?ma_nguoi_dung=3&ma_san_pham=1")
+            ->assertStatus(200)
+            ->assertJsonPath('eligible', true)
+            ->assertJsonPath('reason_code', 'ELIGIBLE');
+    }
+
+    public function test_cart_crud_enforces_stock_limits(): void
+    {
+        $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
+
+        // Thêm 2 sản phẩm (tồn kho = 5) -> 200
+        $this->withToken('token-c3')
+            ->postJson('/api/cart/add', ['ma_bien_the' => 1, 'so_luong' => 2])
+            ->assertStatus(200);
+
+        // Cập nhật lên 4 -> 200
+        $this->withToken('token-c3')
+            ->putJson('/api/cart/update', ['ma_bien_the' => 1, 'so_luong' => 4])
+            ->assertStatus(200);
+
+        // Cập nhật vượt tồn kho (6 > 5) -> 409
+        $this->withToken('token-c3')
+            ->putJson('/api/cart/update', ['ma_bien_the' => 1, 'so_luong' => 6])
+            ->assertStatus(409);
+
+        // Xóa khỏi giỏ -> 200
+        $this->withToken('token-c3')
+            ->deleteJson('/api/cart/remove', ['ma_bien_the' => 1])
+            ->assertStatus(200);
+
+        $this->withToken('token-c3')
+            ->getJson('/api/cart/me')
+            ->assertStatus(200)
+            ->assertJsonCount(0, 'data.items');
     }
 }

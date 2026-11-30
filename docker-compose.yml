@@ -249,6 +249,8 @@ services:
       VNPAY_URL: ${VNPAY_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
       VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-H0FXLGFO}
       VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-IJVDDNUKRJBYDUZUQPYVQCJEIBMTNRRU}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-stepstyle-internal-secret-2026}
+      MOMO_VERIFY_SSL: ${MOMO_VERIFY_SSL:-true}
     depends_on:
       mysql:
         condition: service_healthy

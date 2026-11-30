@@ -1,8 +1,9 @@
 import axios from 'axios';
 import { refreshToken as requestRefreshToken } from './authService';
 
+// Tách riêng biến môi trường API Order phía khách hàng (Laravel Order Service)
 const orderApiClient = axios.create({
-  baseURL: import.meta.env.VITE_ORDER_API_URL || 'http://127.0.0.1:8000/api',
+  baseURL: import.meta.env.VITE_CUSTOMER_ORDER_API_URL || 'http://127.0.0.1:8000/api',
   headers: {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
@@ -163,14 +164,6 @@ export const createMomoPayment = async (orderId) => {
 
 export const createVnpayPayment = async (orderId) => {
   const response = await orderApiClient.post(`/payments/${orderId}/vnpay`);
-  return response.data;
-};
-
-export const updatePaymentStatus = async (orderId, status, transId = null) => {
-  const response = await orderApiClient.put(`/admin/orders/${orderId}/payment`, {
-    trang_thai_thanh_toan: status,
-    ma_giao_dich_thanh_cong: transId,
-  });
   return response.data;
 };
 

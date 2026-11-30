@@ -2,8 +2,8 @@
     "openapi": "3.0.0",
     "info": {
         "title": "StepStyle Order & Payment Service API",
-        "description": "Tài liệu OpenAPI cho dịch vụ Giỏ hàng, Đặt hàng, Thanh toán (MoMo / VNPay) và Quản trị đơn hàng của StepStyle. Nhấn nút **Authorize** ở góc trên bên phải và dán JWT Access Token (lấy từ Auth Service `/api/auth/login`) để chạy thử trực tiếp các API cần đăng nhập.",
-        "version": "1.0.0"
+        "description": "Tài liệu OpenAPI cho dịch vụ Giỏ hàng, Đặt hàng, Thanh toán (COD / VietQR / MoMo / VNPay) và Xác minh mua hàng của StepStyle. Nhấn nút **Authorize** ở góc trên bên phải và dán JWT Access Token (lấy từ Auth Service `/api/auth/login`) để chạy thử trực tiếp các API cần đăng nhập.",
+        "version": "1.1.0"
     },
     "servers": [
         {
@@ -145,7 +145,7 @@
                 "tags": [
                     "Cart"
                 ],
-                "summary": "Cập nhật số lượng / phân loại sản phẩm trong giỏ hàng",
+                "summary": "Cập nhật số lượng sản phẩm trong giỏ hàng (có khóa dòng chống ghi đè đồng thời)",
                 "operationId": "428871be4a426efbe236c0d2714233b2",
                 "requestBody": {
                     "required": true,
@@ -170,16 +170,6 @@
                                         "type": "integer",
                                         "example": 2,
                                         "minimum": 1
-                                    },
-                                    "kich_co": {
-                                        "type": "string",
-                                        "example": "41",
-                                        "nullable": true
-                                    },
-                                    "mau_sac": {
-                                        "type": "string",
-                                        "example": "Trắng",
-                                        "nullable": true
                                     }
                                 },
                                 "type": "object"
@@ -274,8 +264,8 @@
                     {
                         "name": "Idempotency-Key",
                         "in": "header",
-                        "description": "UUID chống tạo đơn trùng khi nhấn đặt hàng nhiều lần (8-100 ký tự).",
-                        "required": false,
+                        "description": "UUID BẮT BUỘC chống tạo đơn trùng khi nhấn đặt hàng nhiều lần (8-100 ký tự, chỉ gồm chữ, số, -, _, .).",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "example": "550e8400-e29b-41d4-a716-446655440000"
@@ -314,7 +304,7 @@
                                         "example": "123 Nguyễn Huệ, Q.1, TP.HCM"
                                     },
                                     "ma_phuong_thuc": {
-                                        "description": "1=COD, 2=VietQR, 3=MoMo, 4=VNPay",
+                                        "description": "1=COD, 2=Chuyển khoản ngân hàng (VietQR), 3=MoMo, 4=VNPay",
                                         "type": "integer",
                                         "example": 1
                                     },
@@ -357,7 +347,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "Đặt hàng thành công"
+                        "description": "Đặt hàng thành công (hoặc trả lại đơn đã tạo nếu trùng Idempotency-Key & cùng nội dung)"
                     },
                     "401": {
                         "description": "Chưa đăng nhập"
@@ -366,10 +356,10 @@
                         "description": "Không có quyền đặt hàng thay người khác"
                     },
                     "409": {
-                        "description": "Không đủ tồn kho hoặc voucher hết lượt"
+                        "description": "Idempotency-Key trùng nhưng khác nội dung đặt hàng, không đủ tồn kho hoặc voucher hết lượt"
                     },
                     "422": {
-                        "description": "Dữ liệu đầu vào hoặc voucher không hợp lệ"
+                        "description": "Thiếu/sai định dạng Idempotency-Key, dữ liệu đầu vào hoặc voucher không hợp lệ"
                     }
                 },
                 "security": [
@@ -538,7 +528,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Chuyển đơn sang DELIVERED và cập nhật thanh toán SUCCESS"
+                        "description": "Chuyển đơn sang DELIVERED (chỉ tự động cập nhật thanh toán SUCCESS đối với đơn COD)"
                     },
                     "401": {
                         "description": "Chưa đăng nhập"
@@ -651,6 +641,12 @@
                     },
                     "409": {
                         "description": "Đơn đã hủy hoặc đã thanh toán thành công"
+                    },
+                    "422": {
+                        "description": "Đơn hàng không sử dụng phương thức thanh toán MoMo (ma_phuong_thuc != 3)"
+                    },
+                    "500": {
+                        "description": "Chưa cấu hình thông số MoMo trên máy chủ"
                     }
                 },
                 "security": [
@@ -906,6 +902,12 @@
                     },
                     "409": {
                         "description": "Đơn đã hủy hoặc đã thanh toán thành công"
+                    },
+                    "422": {
+                        "description": "Đơn hàng không sử dụng phương thức thanh toán VNPay (ma_phuong_thuc != 4)"
+                    },
+                    "500": {
+                        "description": "Chưa cấu hình thông số VNPay trên máy chủ"
                     }
                 },
                 "security": [
@@ -1054,186 +1056,6 @@
                 }
             }
         },
-        "/api/admin/orders": {
-            "get": {
-                "tags": [
-                    "Admin Orders"
-                ],
-                "summary": "Lấy toàn bộ danh sách đơn hàng (chỉ ADMIN / STAFF)",
-                "operationId": "d080eef3dfdde5df005610c5a56ea5d2",
-                "parameters": [
-                    {
-                        "name": "status",
-                        "in": "query",
-                        "description": "Lọc theo trạng thái đơn hàng",
-                        "required": false,
-                        "schema": {
-                            "type": "string",
-                            "enum": [
-                                "PENDING",
-                                "PROCESSING",
-                                "SHIPPED",
-                                "DELIVERED",
-                                "CANCELLED"
-                            ]
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Danh sách toàn bộ đơn hàng"
-                    },
-                    "401": {
-                        "description": "Chưa đăng nhập"
-                    },
-                    "403": {
-                        "description": "Yêu cầu quyền ADMIN hoặc STAFF"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    }
-                ]
-            }
-        },
-        "/api/admin/orders/{orderId}/status": {
-            "put": {
-                "tags": [
-                    "Admin Orders"
-                ],
-                "summary": "Cập nhật trạng thái đơn hàng (chỉ ADMIN / STAFF)",
-                "operationId": "908ecd32419157969c0211ccf08c7613",
-                "parameters": [
-                    {
-                        "name": "orderId",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "example": 2003
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "required": [
-                                    "trang_thai_don_hang"
-                                ],
-                                "properties": {
-                                    "trang_thai_don_hang": {
-                                        "type": "string",
-                                        "example": "SHIPPED",
-                                        "enum": [
-                                            "PENDING",
-                                            "PROCESSING",
-                                            "SHIPPED",
-                                            "DELIVERED",
-                                            "CANCELLED"
-                                        ]
-                                    }
-                                },
-                                "type": "object"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Cập nhật trạng thái đơn hàng thành công"
-                    },
-                    "401": {
-                        "description": "Chưa đăng nhập"
-                    },
-                    "403": {
-                        "description": "Yêu cầu quyền ADMIN hoặc STAFF"
-                    },
-                    "404": {
-                        "description": "Không tìm thấy đơn hàng"
-                    },
-                    "409": {
-                        "description": "Không thể thay đổi trạng thái đơn đã hủy"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    }
-                ]
-            }
-        },
-        "/api/admin/orders/{orderId}/payment": {
-            "put": {
-                "tags": [
-                    "Admin Orders"
-                ],
-                "summary": "Cập nhật trạng thái thanh toán của đơn hàng (chỉ ADMIN / STAFF)",
-                "operationId": "d86c878161e94cc0789046a799af6014",
-                "parameters": [
-                    {
-                        "name": "orderId",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "example": 2003
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "required": [
-                                    "trang_thai_thanh_toan"
-                                ],
-                                "properties": {
-                                    "trang_thai_thanh_toan": {
-                                        "type": "string",
-                                        "example": "SUCCESS",
-                                        "enum": [
-                                            "PENDING",
-                                            "SUCCESS",
-                                            "FAILED",
-                                            "REFUNDED"
-                                        ]
-                                    },
-                                    "ma_giao_dich_cong": {
-                                        "type": "string",
-                                        "example": "ADMIN_CONFIRM_001",
-                                        "nullable": true
-                                    }
-                                },
-                                "type": "object"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Cập nhật thanh toán thành công"
-                    },
-                    "401": {
-                        "description": "Chưa đăng nhập"
-                    },
-                    "403": {
-                        "description": "Yêu cầu quyền ADMIN hoặc STAFF"
-                    },
-                    "404": {
-                        "description": "Không tìm thấy bản ghi thanh toán"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    }
-                ]
-            }
-        },
         "/api/internal/orders/{orderId}/verify-purchase": {
             "get": {
                 "tags": [
@@ -1292,10 +1114,13 @@
                         "description": "Kết quả xác minh (eligible, reason_code, checks, order)"
                     },
                     "401": {
-                        "description": "Internal API key không hợp lệ"
+                        "description": "Thiếu hoặc sai Header X-Internal-Api-Key"
                     },
                     "404": {
                         "description": "Không tìm thấy đơn hàng"
+                    },
+                    "503": {
+                        "description": "INTERNAL_API_KEY chưa được cấu hình trên máy chủ"
                     }
                 },
                 "security": [
@@ -1316,7 +1141,7 @@
             },
             "internalApiKey": {
                 "type": "apiKey",
-                "description": "Khóa nội bộ (nếu cấu hình INTERNAL_API_KEY) dùng cho giao tiếp giữa các microservice.",
+                "description": "Khóa nội bộ BẮT BUỘC (khớp biến môi trường INTERNAL_API_KEY) dùng cho giao tiếp giữa các microservice.",
                 "name": "X-Internal-Api-Key",
                 "in": "header"
             }
@@ -1334,10 +1159,6 @@
         {
             "name": "Payments",
             "description": "Thanh toán MoMo / VNPay & Callback/IPN (PaymentController)"
-        },
-        {
-            "name": "Admin Orders",
-            "description": "Quản lý đơn hàng dành cho Staff / Admin (AdminOrderController)"
         },
         {
             "name": "Internal",

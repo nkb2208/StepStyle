@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\AdminOrderController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PaymentController;
@@ -19,7 +18,6 @@ Route::prefix('cart')->group(function () {
     Route::delete('/remove', [CartController::class, 'deleteItem']);
 });
 
-// Vòng đời đơn hàng khách hàng (OrderController)
 Route::prefix('orders')->group(function () {
     Route::get('/me', [OrderController::class, 'getMyOrders']);
     Route::post('/checkout', [OrderController::class, 'checkout']);
@@ -29,7 +27,6 @@ Route::prefix('orders')->group(function () {
     Route::put('/{orderId}/confirm-received', [OrderController::class, 'confirmReceived'])->whereNumber('orderId');
 });
 
-// Thanh toán MoMo / VNPay & Callback/IPN (PaymentController)
 Route::prefix('payments')->group(function () {
     Route::post('/momo/ipn', [PaymentController::class, 'momoIpn']);
     Route::get('/momo/callback', [PaymentController::class, 'momoCallback']);
@@ -41,14 +38,6 @@ Route::prefix('payments')->group(function () {
     Route::post('/{orderId}/vnpay', [PaymentController::class, 'payment_vnpay'])->whereNumber('orderId');
 });
 
-// Quản lý đơn hàng dành cho Staff / Admin (AdminOrderController)
-Route::prefix('admin/orders')->group(function () {
-    Route::get('/', [AdminOrderController::class, 'getAllOrders']);
-    Route::put('/{orderId}/status', [AdminOrderController::class, 'updateOrderStatus'])->whereNumber('orderId');
-    Route::put('/{orderId}/payment', [AdminOrderController::class, 'updatePaymentStatus'])->whereNumber('orderId');
-});
-
-// Internal API contract for downstream services (e.g., after-sales-service)
 Route::prefix('internal/orders')->group(function () {
     Route::get('/{orderId}/verify-purchase', [OrderController::class, 'verifyPurchase'])->whereNumber('orderId');
 });
