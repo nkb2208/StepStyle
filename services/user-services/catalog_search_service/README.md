@@ -22,7 +22,7 @@ flowchart TD
     SearchSvc --> ProductSpec["ProductSpecification (Subquery Variant Optimization)"]
     ProductSvc --> RankingSvc["RankingService (Bayesian Formula)"]
 
-    ProductSvc --> DB[("PostgreSQL DB (Flyway Managed)")]
+    ProductSvc --> DB[("MySQL 8 DB (Flyway Managed)")]
     InventorySvc -->|"Pessimistic Lock (FOR UPDATE)"| DB
     SearchSvc --> DB
 ```
@@ -113,10 +113,10 @@ $$\text{rankingScore} = w_1 \cdot \text{weightedRating} + w_2 \cdot \ln(1 + \tex
 ## 3. Hướng dẫn khởi chạy
 
 ### A. Chạy bằng Docker Compose (Khuyến nghị)
-Hệ thống đi kèm cấu hình tự động khởi tạo PostgreSQL và service:
+Hệ thống đi kèm cấu hình tự động khởi tạo MySQL và service:
 
 ```bash
-# Build và khởi chạy PostgreSQL + Catalog Service
+# Build và khởi chạy MySQL + Catalog Service
 docker compose up --build -d
 
 # Xem log khởi chạy
@@ -127,7 +127,7 @@ docker compose logs -f catalog-service
 
 ### B. Chạy trực tiếp trên máy cục bộ (Local Maven)
 
-1. Đảm bảo bạn đã cài **JDK 17** và có PostgreSQL đang chạy trên cổng 5432 (database: `stepstyle_catalog`).
+1. Đảm bảo bạn đã cài **JDK 17** và có MySQL đang chạy trên cổng 3306 (database: `stepstyle_catalog`).
 2. Chạy ứng dụng:
    ```bash
    mvn clean spring-boot:run

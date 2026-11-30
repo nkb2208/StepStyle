@@ -19,7 +19,7 @@ public class StockTransactionLog {
     private Long variantId;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "action", nullable = false, length = 20)
+    @Column(name = "action", nullable = false, length = 20, columnDefinition = "VARCHAR(20)")
     private InventoryAction action;
 
     @Column(name = "quantity", nullable = false)
