@@ -49,7 +49,7 @@ Truy cập Swagger UI tại: **`http://localhost:8005/api/docs/`**
 
 ### Cách 2: Chạy trực tiếp trên máy cục bộ (Local Python)
 
-```powershell
+```bash
 cd services\user-services\after-sales-service
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -86,7 +86,6 @@ Hệ thống hỗ trợ 2 vai trò: `CUSTOMER` và `ADMIN`.
 | `GET` | `/api/v1/reviews` | Public | Danh sách đánh giá (lọc `ma_san_pham`, `ma_nguoi_dung`, `ma_don_hang`, `so_sao`) |
 | `GET` | `/api/v1/reviews/summary?ma_san_pham={id}` | Public | Thống kê `avg_rating`, `review_count`, phân bổ 1–5 sao |
 | `POST` | `/api/v1/reviews` | Chính chủ đơn hàng | Tạo đánh giá (xác minh qua Order Service, tự động đẩy metrics về Catalog Service) |
-| `GET` | `/api/v1/reviews/{id}` | Public | Chi tiết 1 đánh giá |
 | `PUT` | `/api/v1/reviews/{id}` | **Chỉ chính chủ** (`X-User-Id` / `ma_nguoi_dung`) | Cập nhật `so_sao`, `noi_dung` (đẩy lại `avg_rating` sang Catalog nếu đổi số sao) |
 | `DELETE` | `/api/v1/reviews/{id}` | **Chỉ chính chủ** (`X-User-Id` / `ma_nguoi_dung`) | Xóa đánh giá (kể cả `ADMIN` không phải chính chủ cũng không được xóa; đồng bộ `delta = -1` sang Catalog) |
 
@@ -96,7 +95,6 @@ Hệ thống hỗ trợ 2 vai trò: `CUSTOMER` và `ADMIN`.
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/requests` | Public | Danh sách yêu cầu (lọc `ma_nguoi_dung`, `ma_don_hang`, `loai_yeu_cau`, `trang_thai`) |
 | `POST` | `/api/v1/requests` | Chính chủ đơn hàng | Tạo yêu cầu (`EXCHANGE`/`RETURN` yêu cầu đơn `DELIVERED`; `SUPPORT` yêu cầu đúng chủ đơn) |
-| `GET` | `/api/v1/requests/{id}` | Public | Chi tiết 1 yêu cầu hậu mãi |
 | `PUT` | `/api/v1/requests/{id}` | `X-User-Id` (chính chủ) hoặc `X-User-Role: ADMIN` | Cập nhật yêu cầu khi đang `PENDING` |
 | `POST` | `/api/v1/requests/{id}/cancel` | `X-User-Id` (chính chủ) hoặc `X-User-Role: ADMIN` | Hủy yêu cầu đang `PENDING` → `CANCELLED` |
 | `PUT` | `/api/v1/requests/{id}/process` | `X-User-Role: ADMIN` | Admin duyệt / từ chối / hoàn tất theo state machine và ghi phản hồi |

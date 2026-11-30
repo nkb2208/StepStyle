@@ -4,8 +4,13 @@ import Footer from '../layouts/Footer';
 import NavBar from '../layouts/NavBar';
 import StarRating from '../components/aftersales/StarRating';
 import ConfirmModal from '../components/aftersales/ConfirmModal';
+import ExchangeVariantPicker from '../components/aftersales/ExchangeVariantPicker';
 import { getMyOrders } from '../services/orderApiService';
-import { FALLBACK_PRODUCT_IMAGE } from '../services/storefrontProductService';
+import {
+  FALLBACK_PRODUCT_IMAGE,
+  getPublicProductById,
+  getPublicProducts,
+} from '../services/storefrontProductService';
 import {
   REQUEST_STATUSES,
   REQUEST_TYPES,
@@ -106,10 +111,15 @@ function AfterSales() {
   const [loaiYeuCau, setLoaiYeuCau] = useState(validInitialType);
   const [maDonHang, setMaDonHang] = useState(queryOrderId ? String(queryOrderId) : '');
   const [maBienThe, setMaBienThe] = useState(queryVariantId ? String(queryVariantId) : '');
+  const [maBienTheMoi, setMaBienTheMoi] = useState('');
   const [lyDo, setLyDo] = useState('');
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
+
+  // Danh mục sản phẩm & biến thể tồn kho (phục vụ chọn đổi size/mẫu trực quan)
+  const [catalogProducts, setCatalogProducts] = useState([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
 
   // Danh sách yêu cầu hậu mãi
   const [requests, setRequests] = useState([]);
@@ -124,6 +134,7 @@ function AfterSales() {
   const [editForm, setEditForm] = useState({
     loai_yeu_cau: 'SUPPORT',
     ma_bien_the: '',
+    ma_bien_the_moi: '',
     ly_do: '',
   });
   const [editError, setEditError] = useState('');
@@ -175,6 +186,44 @@ function AfterSales() {
       active = false;
     };
   }, [loggedIn, navigate]);
+
+  // Tải danh sách sản phẩm và tồn kho biến thể để khách xem trực quan khi đổi hàng
+  useEffect(() => {
+    let active = true;
+    setCatalogLoading(true);
+    getPublicProducts()
+      .then((list) => {
+        if (active && Array.isArray(list)) {
+          setCatalogProducts(list);
+        }
+      })
+      .catch(() => {
+        // Bỏ qua nếu dịch vụ sản phẩm tạm gián đoạn — khách vẫn gửi yêu cầu qua lý do được
+      })
+      .finally(() => {
+        if (active) setCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const variantsById = useMemo(() => {
+    const map = new Map();
+    for (const p of catalogProducts) {
+      for (const v of p.danh_sach_bien_the || []) {
+        if (v?.ma_bien_the) {
+          map.set(Number(v.ma_bien_the), {
+            ...v,
+            ma_san_pham: Number(p.ma_san_pham),
+            ten_san_pham: p.ten_san_pham || '',
+            hinh_anh_dai_dien: p.hinh_anh_dai_dien || '',
+          });
+        }
+      }
+    }
+    return map;
+  }, [catalogProducts]);
 
   // Lọc đơn hàng đủ điều kiện theo loại yêu cầu
   const eligibleOrders = useMemo(() => {
@@ -234,8 +283,53 @@ function AfterSales() {
     [eligibleOrders, maDonHang]
   );
 
+  const selectedOrderItem = useMemo(() => {
+    if (!selectedOrderObj?.items?.length) return null;
+    if (maBienThe) {
+      return (
+        selectedOrderObj.items.find((it) => Number(it.ma_bien_the) === Number(maBienThe)) ||
+        selectedOrderObj.items[0]
+      );
+    }
+    return selectedOrderObj.items[0];
+  }, [selectedOrderObj, maBienThe]);
+
+  // Nạp bổ sung sản phẩm đang chọn nếu chưa nằm trong cache catalogProducts
+  useEffect(() => {
+    const pid = Number(selectedOrderItem?.ma_san_pham || 0);
+    if (!pid || catalogLoading) return;
+    if (catalogProducts.some((p) => Number(p.ma_san_pham) === pid)) return;
+
+    let active = true;
+    getPublicProductById(pid)
+      .then((prod) => {
+        if (!active || !prod?.ma_san_pham) return;
+        setCatalogProducts((prev) =>
+          prev.some((x) => Number(x.ma_san_pham) === Number(prod.ma_san_pham))
+            ? prev
+            : [...prev, prod]
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedOrderItem?.ma_san_pham, catalogProducts, catalogLoading]);
+
+  // Tránh giữ ma_bien_the_moi khi không còn là EXCHANGE hoặc trùng với biến thể đang chọn
+  useEffect(() => {
+    if (loaiYeuCau !== 'EXCHANGE') {
+      if (maBienTheMoi) setMaBienTheMoi('');
+      return;
+    }
+    if (maBienTheMoi && maBienThe && Number(maBienTheMoi) === Number(maBienThe)) {
+      setMaBienTheMoi('');
+    }
+  }, [loaiYeuCau, maBienThe, maBienTheMoi]);
+
   const handleSelectOrderChange = (newOrderId) => {
     setMaDonHang(newOrderId);
+    setMaBienTheMoi('');
     const found = eligibleOrders.find((o) => Number(o.ma_don_hang) === Number(newOrderId));
     if (found) {
       setMaBienThe(
@@ -314,19 +408,21 @@ function AfterSales() {
     }
 
     const vid = maBienThe !== '' ? Number(maBienThe) : null;
+    const newVid = loaiYeuCau === 'EXCHANGE' && maBienTheMoi !== '' ? Number(maBienTheMoi) : null;
     const payload = {
       ma_nguoi_dung: currentUserId,
       ma_don_hang: Number(selectedOrderObj.ma_don_hang),
       loai_yeu_cau: loaiYeuCau,
       ly_do: lyDo.trim(),
       ma_bien_the: vid,
-      ma_bien_the_moi: null,
+      ma_bien_the_moi: newVid,
     };
 
     setCreating(true);
     try {
       await createAfterSalesRequest(payload, currentUserId);
       setLyDo('');
+      setMaBienTheMoi('');
       setFormSuccess(
         'Yêu cầu hậu mãi của bạn đã được gửi thành công!\nCửa hàng sẽ kiểm tra và phản hồi sớm nhất.'
       );
@@ -388,6 +484,7 @@ function AfterSales() {
     setEditForm({
       loai_yeu_cau: req.loai_yeu_cau,
       ma_bien_the: req.ma_bien_the ? String(req.ma_bien_the) : '',
+      ma_bien_the_moi: req.ma_bien_the_moi ? String(req.ma_bien_the_moi) : '',
       ly_do: req.ly_do || '',
     });
     setEditError('');
@@ -404,6 +501,10 @@ function AfterSales() {
     }
 
     const vid = editForm.ma_bien_the !== '' ? Number(editForm.ma_bien_the) : null;
+    const newVid =
+      editForm.loai_yeu_cau === 'EXCHANGE' && editForm.ma_bien_the_moi !== ''
+        ? Number(editForm.ma_bien_the_moi)
+        : null;
     setSavingEdit(true);
     try {
       await updateAfterSalesRequest(
@@ -411,8 +512,7 @@ function AfterSales() {
         {
           loai_yeu_cau: editForm.loai_yeu_cau,
           ma_bien_the: vid,
-          ma_bien_the_moi:
-            editForm.loai_yeu_cau === 'EXCHANGE' ? editingRequest.ma_bien_the_moi ?? null : null,
+          ma_bien_the_moi: newVid,
           ly_do: editForm.ly_do.trim(),
         },
         { userId: currentUserId, role: 'CUSTOMER' }
@@ -514,6 +614,17 @@ function AfterSales() {
 
   const editingRequestOrder = editingRequest ? findOrderMeta(editingRequest.ma_don_hang) : null;
   const editingRequestDelivered = editingRequestOrder?.trang_thai_don_hang === 'DELIVERED';
+  const editingSelectedItem = useMemo(() => {
+    if (!editingRequestOrder?.items?.length) return null;
+    if (editForm.ma_bien_the) {
+      return (
+        editingRequestOrder.items.find(
+          (it) => Number(it.ma_bien_the) === Number(editForm.ma_bien_the)
+        ) || editingRequestOrder.items[0]
+      );
+    }
+    return editingRequestOrder.items[0];
+  }, [editingRequestOrder, editForm.ma_bien_the]);
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-100">
@@ -717,7 +828,10 @@ function AfterSales() {
                               </label>
                               <select
                                 value={maBienThe}
-                                onChange={(e) => setMaBienThe(e.target.value)}
+                                onChange={(e) => {
+                                  setMaBienThe(e.target.value);
+                                  setMaBienTheMoi('');
+                                }}
                                 className="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-xl bg-white outline-none focus:border-orange-400"
                                 required={loaiYeuCau !== 'SUPPORT'}
                               >
@@ -733,11 +847,16 @@ function AfterSales() {
                             </div>
                           </div>
 
-                          {/* Gợi ý khi đổi size/đổi hàng */}
+                          {/* Chọn trực quan biến thể / size muốn đổi sang kèm tồn kho thực tế */}
                           {loaiYeuCau === 'EXCHANGE' && (
-                            <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-100 text-xs sm:text-sm text-indigo-900 leading-relaxed">
-                              <b>Mẹo xử lý nhanh:</b> Vui lòng ghi rõ <b>size hoặc màu sắc bạn muốn đổi sang</b> cùng tình trạng sản phẩm ở ô lý do bên dưới để StepStyle xác nhận ngay.
-                            </div>
+                            <ExchangeVariantPicker
+                              products={catalogProducts}
+                              loading={catalogLoading}
+                              currentProductId={selectedOrderItem?.ma_san_pham || null}
+                              currentVariantId={maBienThe ? Number(maBienThe) : null}
+                              value={maBienTheMoi}
+                              onChange={setMaBienTheMoi}
+                            />
                           )}
 
                           {/* Lý do */}
@@ -846,6 +965,14 @@ function AfterSales() {
                           orderMeta?.items?.find(
                             (it) => Number(it.ma_bien_the) === Number(req.ma_bien_the)
                           ) || orderMeta?.items?.[0] || null;
+                        const targetVar =
+                          req.loai_yeu_cau === 'EXCHANGE' && req.ma_bien_the_moi
+                            ? variantsById.get(Number(req.ma_bien_the_moi)) || null
+                            : null;
+                        const isSameProductExchange =
+                          targetVar &&
+                          matchedItem?.ma_san_pham &&
+                          Number(targetVar.ma_san_pham) === Number(matchedItem.ma_san_pham);
 
                         return (
                           <div
@@ -910,6 +1037,38 @@ function AfterSales() {
                                 </p>
                               </div>
                             </div>
+
+                            {req.loai_yeu_cau === 'EXCHANGE' && req.ma_bien_the_moi && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-100 text-xs text-indigo-900">
+                                <span>
+                                  <b>Muốn đổi sang:</b>{' '}
+                                  {targetVar ? (
+                                    <>
+                                      {!isSameProductExchange && targetVar.ten_san_pham
+                                        ? `${targetVar.ten_san_pham} — `
+                                        : ''}
+                                      Size {targetVar.kich_co || 'Tiêu chuẩn'}
+                                      {targetVar.mau_sac ? ` · Màu ${targetVar.mau_sac}` : ''}
+                                    </>
+                                  ) : (
+                                    'Đã chọn sản phẩm muốn đổi sang'
+                                  )}
+                                </span>
+                                {isPending && targetVar && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                      Number(targetVar.so_luong_kho || 0) > 0
+                                        ? 'bg-emerald-100 text-emerald-700'
+                                        : 'bg-rose-100 text-rose-700'
+                                    }`}
+                                  >
+                                    {Number(targetVar.so_luong_kho || 0) > 0
+                                      ? `Còn ${Number(targetVar.so_luong_kho)} trong kho`
+                                      : 'Tạm hết hàng'}
+                                  </span>
+                                )}
+                              </div>
+                            )}
 
                             <div className="text-sm text-gray-800 bg-gray-50 rounded-xl p-3.5 whitespace-pre-line leading-relaxed">
                               <span className="text-xs font-bold text-gray-500 block mb-1">
@@ -1106,7 +1265,7 @@ function AfterSales() {
           onClick={() => setEditingRequest(null)}
         >
           <div
-            className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-xl"
+            className="bg-white rounded-2xl max-w-2xl max-h-[90vh] overflow-y-auto w-full p-6 space-y-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div>
@@ -1129,12 +1288,14 @@ function AfterSales() {
                 <label className="block text-xs font-bold text-gray-700 mb-1">Loại yêu cầu</label>
                 <select
                   value={editForm.loai_yeu_cau}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextType = e.target.value;
                     setEditForm((prev) => ({
                       ...prev,
-                      loai_yeu_cau: e.target.value,
-                    }))
-                  }
+                      loai_yeu_cau: nextType,
+                      ma_bien_the_moi: nextType === 'EXCHANGE' ? prev.ma_bien_the_moi : '',
+                    }));
+                  }}
                   className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white outline-none focus:border-orange-400"
                 >
                   {editingRequestDelivered && (
@@ -1154,9 +1315,17 @@ function AfterSales() {
                   </label>
                   <select
                     value={editForm.ma_bien_the}
-                    onChange={(e) =>
-                      setEditForm((prev) => ({ ...prev, ma_bien_the: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      const nextVar = e.target.value;
+                      setEditForm((prev) => ({
+                        ...prev,
+                        ma_bien_the: nextVar,
+                        ma_bien_the_moi:
+                          prev.ma_bien_the_moi && nextVar && Number(prev.ma_bien_the_moi) === Number(nextVar)
+                            ? ''
+                            : prev.ma_bien_the_moi,
+                      }));
+                    }}
                     className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white outline-none focus:border-orange-400"
                   >
                     {editForm.loai_yeu_cau === 'SUPPORT' && (
@@ -1169,6 +1338,20 @@ function AfterSales() {
                     ))}
                   </select>
                 </div>
+              )}
+
+              {editForm.loai_yeu_cau === 'EXCHANGE' && (
+                <ExchangeVariantPicker
+                  compact
+                  products={catalogProducts}
+                  loading={catalogLoading}
+                  currentProductId={editingSelectedItem?.ma_san_pham || null}
+                  currentVariantId={editForm.ma_bien_the ? Number(editForm.ma_bien_the) : null}
+                  value={editForm.ma_bien_the_moi}
+                  onChange={(nextTargetId) =>
+                    setEditForm((prev) => ({ ...prev, ma_bien_the_moi: nextTargetId }))
+                  }
+                />
               )}
 
               <div>

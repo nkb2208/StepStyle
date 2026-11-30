@@ -2,7 +2,7 @@ from django.db import IntegrityError
 from django.db.models import Avg, Count
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
-from rest_framework import status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
@@ -146,7 +146,6 @@ def _assert_admin(request) -> str:
             OpenApiParameter("so_sao", OpenApiTypes.INT, OpenApiParameter.QUERY, description="Lọc theo số sao (1-5)"),
         ],
     ),
-    retrieve=extend_schema(summary="Lấy chi tiết 1 đánh giá theo mã"),
     update=extend_schema(
         summary="Cập nhật số sao và nội dung đánh giá (chỉ chính chủ)",
         parameters=OWNER_ONLY_PARAMS,
@@ -159,7 +158,13 @@ def _assert_admin(request) -> str:
     ),
 )
 @extend_schema(tags=["1. Feedback (Đánh giá sản phẩm)"])
-class DanhGiaViewSet(viewsets.ModelViewSet):
+class DanhGiaViewSet(
+    mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
     queryset = DanhGia.objects.all().order_by("-ma_danh_gia")
     serializer_class = DanhGiaSerializer
     http_method_names = ["get", "post", "put", "delete", "head", "options"]
@@ -338,7 +343,6 @@ class DanhGiaViewSet(viewsets.ModelViewSet):
             ),
         ],
     ),
-    retrieve=extend_schema(summary="Lấy chi tiết 1 yêu cầu hậu mãi theo mã"),
     update=extend_schema(
         summary="Cập nhật yêu cầu hậu mãi khi đang PENDING (chính chủ / admin)",
         parameters=ACTOR_OR_ADMIN_PARAMS,
@@ -351,7 +355,13 @@ class DanhGiaViewSet(viewsets.ModelViewSet):
     ),
 )
 @extend_schema(tags=["2. After-Sales (Yêu cầu hậu mãi & Đổi trả)"])
-class YeuCauHauMaiViewSet(viewsets.ModelViewSet):
+class YeuCauHauMaiViewSet(
+    mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
     queryset = YeuCauHauMai.objects.all().order_by("-ma_yeu_cau")
     serializer_class = YeuCauHauMaiSerializer
     http_method_names = ["get", "post", "put", "delete", "head", "options"]

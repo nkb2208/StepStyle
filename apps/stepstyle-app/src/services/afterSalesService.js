@@ -324,11 +324,6 @@ export const getProductReviewSummary = async (maSanPham) => {
   return response.data;
 };
 
-export const getReviewById = async (reviewId) => {
-  const response = await afterSalesClient.get(`/reviews/${reviewId}`);
-  return response.data;
-};
-
 export const createReview = async (payload, userId) => {
   const actorId = userId ?? payload?.ma_nguoi_dung;
   const response = await afterSalesClient.post('/reviews', payload, {
@@ -357,11 +352,6 @@ export const listAfterSalesRequests = async (params = {}) => {
     params: cleanParams(params),
   });
   return Array.isArray(response.data) ? response.data : [];
-};
-
-export const getAfterSalesRequestById = async (requestId) => {
-  const response = await afterSalesClient.get(`/requests/${requestId}`);
-  return response.data;
 };
 
 export const createAfterSalesRequest = async (payload, userId) => {
@@ -414,12 +404,10 @@ export default {
   formatDateTimeVN,
   listReviews,
   getProductReviewSummary,
-  getReviewById,
   createReview,
   updateReview,
   deleteReview,
   listAfterSalesRequests,
-  getAfterSalesRequestById,
   createAfterSalesRequest,
   updateAfterSalesRequest,
   cancelAfterSalesRequest,

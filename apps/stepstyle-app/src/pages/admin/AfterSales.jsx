@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import StarRating from '../../components/aftersales/StarRating';
 import ConfirmModal from '../../components/aftersales/ConfirmModal';
+import { getPublicProducts } from '../../services/storefrontProductService';
 import {
   ADMIN_NEXT_STATUSES,
   REQUEST_STATUSES,
@@ -46,6 +47,54 @@ export default function AdminAfterSales() {
   const [modalError, setModalError] = useState('');
   const [saving, setSaving] = useState(false);
   const [adminConfirmAction, setAdminConfirmAction] = useState(null);
+  const [catalogProducts, setCatalogProducts] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    getPublicProducts()
+      .then((list) => {
+        if (active && Array.isArray(list)) setCatalogProducts(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const variantsById = useMemo(() => {
+    const map = new Map();
+    for (const p of catalogProducts) {
+      for (const v of p.danh_sach_bien_the || []) {
+        if (v?.ma_bien_the) {
+          map.set(Number(v.ma_bien_the), {
+            ...v,
+            ten_san_pham: p.ten_san_pham || '',
+          });
+        }
+      }
+    }
+    return map;
+  }, [catalogProducts]);
+
+  const describeVariant = useCallback(
+    (variantId) => {
+      if (!variantId) return null;
+      const v = variantsById.get(Number(variantId));
+      if (!v) return null;
+      const attrs = [
+        v.kich_co ? `Size ${v.kich_co}` : '',
+        v.mau_sac ? v.mau_sac : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return {
+        label: attrs || `Biến thể #${variantId}`,
+        productName: v.ten_san_pham,
+        stock: Math.max(0, Number(v.so_luong_kho || 0)),
+      };
+    },
+    [variantsById]
+  );
 
   // ── Reviews state (Read-only per DEC-13) ──
   const [reviews, setReviews] = useState([]);
@@ -391,13 +440,47 @@ export default function AdminAfterSales() {
                               User #{req.ma_nguoi_dung}
                             </td>
                             <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
-                              {req.ma_bien_the ? `#${req.ma_bien_the}` : '—'}
-                              {req.ma_bien_the_moi ? (
-                                <span className="text-indigo-600 font-bold">
-                                  {' '}
-                                  → #{req.ma_bien_the_moi}
-                                </span>
-                              ) : null}
+                              {(() => {
+                                const srcMeta = describeVariant(req.ma_bien_the);
+                                const dstMeta = describeVariant(req.ma_bien_the_moi);
+                                return (
+                                  <div className="space-y-0.5">
+                                    <div>
+                                      {req.ma_bien_the ? (
+                                        srcMeta ? (
+                                          <span>
+                                            #{req.ma_bien_the}{' '}
+                                            <span className="text-slate-500">({srcMeta.label})</span>
+                                          </span>
+                                        ) : (
+                                          `#${req.ma_bien_the}`
+                                        )
+                                      ) : (
+                                        '—'
+                                      )}
+                                    </div>
+                                    {req.ma_bien_the_moi ? (
+                                      <div className="flex items-center gap-1.5 text-indigo-600 font-bold">
+                                        <span>
+                                          → #{req.ma_bien_the_moi}
+                                          {dstMeta ? ` (${dstMeta.label})` : ''}
+                                        </span>
+                                        {dstMeta && (
+                                          <span
+                                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                              dstMeta.stock > 0
+                                                ? 'bg-emerald-100 text-emerald-700'
+                                                : 'bg-rose-100 text-rose-700'
+                                            }`}
+                                          >
+                                            {dstMeta.stock > 0 ? `Kho: ${dstMeta.stock}` : 'Hết hàng'}
+                                          </span>
+                                        )}
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                );
+                              })()}
                             </td>
                             <td className="py-3 px-3 max-w-xs">
                               <p className="text-slate-800 line-clamp-2">{req.ly_do}</p>
@@ -645,10 +728,46 @@ export default function AdminAfterSales() {
               </div>
               <div>
                 <span className="text-xs text-slate-400 block">Biến thể</span>
-                <span className="font-semibold text-slate-800">
-                  {selectedReq.ma_bien_the ? `#${selectedReq.ma_bien_the}` : 'Toàn đơn'}
-                  {selectedReq.ma_bien_the_moi ? ` → Đổi sang #${selectedReq.ma_bien_the_moi}` : ''}
-                </span>
+                {(() => {
+                  const srcMeta = describeVariant(selectedReq.ma_bien_the);
+                  const dstMeta = describeVariant(selectedReq.ma_bien_the_moi);
+                  return (
+                    <div className="font-semibold text-slate-800 space-y-1">
+                      <div>
+                        {selectedReq.ma_bien_the ? (
+                          srcMeta ? (
+                            <span>
+                              #{selectedReq.ma_bien_the} — {srcMeta.productName} ({srcMeta.label})
+                            </span>
+                          ) : (
+                            `#${selectedReq.ma_bien_the}`
+                          )
+                        ) : (
+                          'Toàn đơn'
+                        )}
+                      </div>
+                      {selectedReq.ma_bien_the_moi ? (
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-indigo-700">
+                          <span>
+                            → Đổi sang #{selectedReq.ma_bien_the_moi}
+                            {dstMeta ? `: ${dstMeta.productName} (${dstMeta.label})` : ''}
+                          </span>
+                          {dstMeta && (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                dstMeta.stock > 0
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-rose-100 text-rose-700'
+                              }`}
+                            >
+                              {dstMeta.stock > 0 ? `Kho: ${dstMeta.stock}` : 'Hết hàng'}
+                            </span>
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
