@@ -102,8 +102,11 @@ class CheckoutSecurityAndPaymentTest extends TestCase
             $table->string('trang_thai_don_hang')->default('PENDING');
             $table->unsignedInteger('ma_giam_gia')->nullable();
             $table->text('ghi_chu')->nullable();
+            $table->string('idempotency_key', 100)->nullable();
+            $table->char('request_hash', 64)->nullable();
             $table->dateTime('ngay_dat')->nullable();
             $table->dateTime('ngay_cap_nhat')->nullable();
+            $table->unique(['ma_nguoi_dung', 'idempotency_key'], 'uq_donhang_user_idempotency');
         });
 
         Schema::create('chitietdonhang', function (Blueprint $table) {
@@ -668,5 +671,56 @@ class CheckoutSecurityAndPaymentTest extends TestCase
         $this->withToken('token-c3')
             ->putJson("/api/orders/{$orderId}/confirm-received")
             ->assertStatus(409);
+    }
+
+    public function test_checkout_idempotency_key_prevents_duplicate_orders(): void
+    {
+        $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
+
+        $payload = [
+            'ma_nguoi_dung'      => 3,
+            'ten_nguoi_nhan'     => 'Nguyễn Văn A',
+            'so_dien_thoai_nhan' => '0901234567',
+            'dia_chi_giao_hang'  => 'TP.HCM',
+            'ma_phuong_thuc'     => 1,
+            'code_giam_gia'      => 'SAVE10',
+            'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
+        ];
+
+        $sharedKey = '550e8400-e29b-41d4-a716-446655440001';
+        $firstOrderId = null;
+
+        for ($i = 0; $i < 10; $i++) {
+            $res = $this->withToken('token-c3')
+                ->withHeader('Idempotency-Key', $sharedKey)
+                ->postJson('/api/orders/checkout', $payload)
+                ->assertStatus(200);
+
+            if ($i === 0) {
+                $firstOrderId = (int) $res->json('data.ma_don_hang');
+            } else {
+                $this->assertSame($firstOrderId, (int) $res->json('data.ma_don_hang'));
+                $this->assertTrue((bool) $res->json('idempotent_replay'));
+            }
+        }
+
+        $this->assertSame(1, DB::table('donhang')->count());
+        $this->assertSame(1, DB::table('chitietdonhang')->count());
+        $this->assertSame(1, DB::table('thanhtoan')->count());
+        $this->assertSame(4, (int) DB::table('bienthesanpham')->where('ma_bien_the', 1)->value('so_luong_kho'));
+        $this->assertSame(1, (int) DB::table('magiamgia')->where('ma_giam_gia', 1)->value('so_luong_da_dung'));
+
+        // Same key with different payload -> 409 Conflict
+        $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', $sharedKey)
+            ->postJson('/api/orders/checkout', array_merge($payload, ['items' => [['ma_bien_the' => 1, 'so_luong' => 2]]]))
+            ->assertStatus(409);
+
+        // Different key with same payload -> allowed (creates 2nd order)
+        $second = $this->withToken('token-c3')
+            ->withHeader('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440002')
+            ->postJson('/api/orders/checkout', array_merge($payload, ['code_giam_gia' => null]))
+            ->assertStatus(200);
+        $this->assertNotSame($firstOrderId, (int) $second->json('data.ma_don_hang'));
     }
 }

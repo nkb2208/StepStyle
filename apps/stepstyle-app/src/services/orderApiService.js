@@ -106,8 +106,20 @@ export const removeCartItem = async (userId, variantId) => {
   return response.data;
 };
 
-export const checkout = async (checkoutData) => {
-  const response = await orderApiClient.post('/orders/checkout', checkoutData);
+export const generateIdempotencyKey = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+};
+
+export const checkout = async (checkoutData, idempotencyKey = null) => {
+  const key = (idempotencyKey && String(idempotencyKey).trim()) || generateIdempotencyKey();
+  const response = await orderApiClient.post('/orders/checkout', checkoutData, {
+    headers: {
+      'Idempotency-Key': key,
+    },
+  });
   return response.data;
 };
 

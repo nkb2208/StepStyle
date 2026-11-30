@@ -150,8 +150,17 @@ final class OrderServiceApiSpec
     #[OA\Post(
         path: '/api/orders/checkout',
         tags: ['Orders'],
-        summary: 'Đặt hàng (Backend tự tính giá, phí vận chuyển, ưu đãi VIP & mã giảm giá)',
+        summary: 'Đặt hàng (Backend tự tính giá, phí vận chuyển, ưu đãi VIP, voucher & chống tạo đơn trùng bằng Idempotency-Key)',
         security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(
+                name: 'Idempotency-Key',
+                in: 'header',
+                required: false,
+                description: 'UUID chống tạo đơn trùng khi nhấn đặt hàng nhiều lần (8-100 ký tự).',
+                schema: new OA\Schema(type: 'string', example: '550e8400-e29b-41d4-a716-446655440000')
+            ),
+        ],
         requestBody: new OA\RequestBody(
             required: true,
             content: new OA\JsonContent(

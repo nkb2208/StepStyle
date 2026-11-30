@@ -88,12 +88,63 @@ class OrderController extends Controller
         }
         ksort($requestedQuantities);
 
+        $rawIdempotencyKey = $request->header('Idempotency-Key');
+        $idempotencyKey = is_string($rawIdempotencyKey) ? trim($rawIdempotencyKey) : '';
+        $hasIdempotencyCols = Schema::hasColumn('donhang', 'idempotency_key')
+            && Schema::hasColumn('donhang', 'request_hash');
+        $requestHash = null;
+
+        if ($idempotencyKey !== '') {
+            if (strlen($idempotencyKey) < 8 || strlen($idempotencyKey) > 100 || !preg_match('/^[A-Za-z0-9._-]+$/', $idempotencyKey)) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Header Idempotency-Key không hợp lệ.',
+                ], 422);
+            }
+
+            $requestHash = hash('sha256', json_encode([
+                'ma_nguoi_dung'      => $ownerUserId,
+                'ten_nguoi_nhan'     => trim((string) $request->input('ten_nguoi_nhan')),
+                'so_dien_thoai_nhan' => trim((string) $request->input('so_dien_thoai_nhan')),
+                'dia_chi_giao_hang'  => trim((string) $request->input('dia_chi_giao_hang')),
+                'ma_phuong_thuc'     => $paymentMethodId,
+                'ma_giam_gia'        => $request->filled('ma_giam_gia') ? (int) $request->input('ma_giam_gia') : null,
+                'code_giam_gia'      => strtoupper(trim((string) ($request->input('code_giam_gia') ?? $request->input('voucher_code') ?? ''))),
+                'ghi_chu'            => trim((string) ($request->input('ghi_chu') ?? '')),
+                'items'              => $requestedQuantities,
+            ], JSON_UNESCAPED_UNICODE));
+
+            if ($hasIdempotencyCols) {
+                $existingOrder = Order::with(['items', 'payment'])
+                    ->where('ma_nguoi_dung', $ownerUserId)
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->first();
+
+                if ($existingOrder) {
+                    return $this->respondExistingIdempotentOrder($existingOrder, $requestHash);
+                }
+            }
+        }
+
         // Lấy quyền lợi VIP từ Service 2 (User & Loyalty) 
         $vipBenefits = $this->getVipBenefits($request, $ownerUserId);
 
         DB::beginTransaction();
 
         try {
+            if ($idempotencyKey !== '' && $hasIdempotencyCols) {
+                $lockedExisting = Order::with(['items', 'payment'])
+                    ->where('ma_nguoi_dung', $ownerUserId)
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($lockedExisting) {
+                    DB::rollBack();
+                    return $this->respondExistingIdempotentOrder($lockedExisting, $requestHash);
+                }
+            }
+
             $totalProductCost = 0;
             $resolvedItems = [];
             $variantIds = [];
@@ -147,6 +198,17 @@ class OrderController extends Controller
 
                 if ($affected !== 1) {
                     DB::rollBack();
+
+                    if ($idempotencyKey !== '' && $hasIdempotencyCols) {
+                        $concurrentOrder = Order::with(['items', 'payment'])
+                            ->where('ma_nguoi_dung', $ownerUserId)
+                            ->where('idempotency_key', $idempotencyKey)
+                            ->first();
+                        if ($concurrentOrder) {
+                            return $this->respondExistingIdempotentOrder($concurrentOrder, $requestHash);
+                        }
+                    }
+
                     return response()->json([
                         'status'  => 'error',
                         'message' => "Sản phẩm '{$variant->ten_san_pham}' (size {$variant->kich_co}, màu {$variant->mau_sac}) không đủ tồn kho (còn {$variant->so_luong_kho}, yêu cầu {$qty}).",
@@ -189,7 +251,7 @@ class OrderController extends Controller
             $saleCost = min($totalProductCost, max(0, $vipDiscountAmount + $voucherDiscountAmount));
             $totalCost = $totalProductCost - $saleCost + $shipCost;
 
-            $order = Order::create([
+            $orderData = [
                 'ma_nguoi_dung'       => $ownerUserId,
                 'ten_nguoi_nhan'      => $request->ten_nguoi_nhan,
                 'so_dien_thoai_nhan'  => $request->so_dien_thoai_nhan,
@@ -203,7 +265,12 @@ class OrderController extends Controller
                 'ghi_chu'             => $request->ghi_chu,
                 'ngay_dat'            => now(),
                 'ngay_cap_nhat'       => now(),
-            ]);
+            ];
+            if ($idempotencyKey !== '' && $hasIdempotencyCols) {
+                $orderData['idempotency_key'] = $idempotencyKey;
+                $orderData['request_hash'] = $requestHash;
+            }
+            $order = Order::create($orderData);
 
             foreach ($resolvedItems as $item) {
                 OrderItem::create([
@@ -245,6 +312,22 @@ class OrderController extends Controller
         } catch (\Throwable $e) {
             DB::rollBack();
 
+            $errMsg = strtolower($e->getMessage());
+            $isDuplicate = (string) $e->getCode() === '23000'
+                || str_contains($errMsg, 'duplicate entry')
+                || str_contains($errMsg, 'unique constraint failed');
+
+            if ($isDuplicate && $idempotencyKey !== '' && $hasIdempotencyCols) {
+                $existingAfterRace = Order::with(['items', 'payment'])
+                    ->where('ma_nguoi_dung', $ownerUserId)
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->first();
+
+                if ($existingAfterRace) {
+                    return $this->respondExistingIdempotentOrder($existingAfterRace, $requestHash);
+                }
+            }
+
             Log::error('Checkout failed', [
                 'user_id' => $ownerUserId,
                 'error'   => $e->getMessage(),
@@ -256,6 +339,24 @@ class OrderController extends Controller
                 'error'   => $e->getMessage(),
             ], 500);
         }
+    }
+
+    private function respondExistingIdempotentOrder(Order $existingOrder, string $requestHash)
+    {
+        $storedHash = (string) ($existingOrder->request_hash ?? '');
+        if ($storedHash !== '' && !hash_equals($storedHash, $requestHash)) {
+            return response()->json([
+                'status'  => 'error',
+                'code'    => 'IDEMPOTENCY_KEY_CONFLICT',
+                'message' => 'Idempotency-Key đã được sử dụng cho một đơn hàng khác nội dung.',
+            ], 409);
+        }
+
+        return response()->json([
+            'message'           => 'Dat hang thanh cong',
+            'idempotent_replay' => true,
+            'data'              => $existingOrder->load(['items', 'payment']),
+        ], 200);
     }
 
     private function calculateShippingFee(int $totalProductCost, array $vipBenefits): int

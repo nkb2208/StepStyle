@@ -1,8 +1,8 @@
 import Footer from "../layouts/Footer";
 import NavBar from "../layouts/NavBar";
 import { Link, Route, Routes, useNavigate } from "react-router-dom";
-import { useState, useEffect, useMemo } from "react";
-import { checkout, createMomoPayment, createVnpayPayment } from "../services/orderApiService";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { checkout, createMomoPayment, createVnpayPayment, generateIdempotencyKey } from "../services/orderApiService";
 import { getPublicSettings } from "../services/storefrontSettingsService";
 import { getProfile as getLoyaltyProfile, listAddresses } from "../services/loyaltyService";
 import { clearGuestCart, isCustomerLoggedIn, loadActiveCart } from "../utils/cartHelper";
@@ -215,7 +215,7 @@ function Purchase({ info, paymentMethod, setPaymentMethod, paymentOptions }) {
     );
 }
 
-function Confirmation({ info, paymentMethod, paymentOptions, cartItems, handleCheckout }) {
+function Confirmation({ info, paymentMethod, paymentOptions, cartItems, handleCheckout, isSubmitting, checkoutError }) {
     const paymentName = paymentOptions.find(option => option.code === paymentMethod)?.name || '';
     return(
         <>
@@ -250,9 +250,46 @@ function Confirmation({ info, paymentMethod, paymentOptions, cartItems, handleCh
                     <p className="font-bold">{paymentName}</p>
                 </div>
 
+                {checkoutError && (
+                    <div
+                        role="alert"
+                        className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
+                    >
+                        {checkoutError}
+                    </div>
+                )}
+
                 <div className="flex flex-col-reverse sm:flex-row mt-5 gap-3">
-                    <Link to='/checkout/purchase' className="w-full sm:w-1/2 flex items-center justify-center p-3 border border-gray-300 rounded-xl font-bold">Quay lại</Link>
-                    <button onClick={handleCheckout} className="w-full sm:w-1/2 hover:cursor-pointer flex items-center justify-center p-3 bg-orange-400 hover:bg-orange-500 rounded-xl text-white font-bold">Đặt hàng</button>
+                    {isSubmitting ? (
+                        <button
+                            type="button"
+                            disabled
+                            className="w-full sm:w-1/2 flex items-center justify-center p-3 border border-gray-200 bg-gray-100 text-gray-400 rounded-xl font-bold cursor-not-allowed"
+                        >
+                            Quay lại
+                        </button>
+                    ) : (
+                        <Link to='/checkout/purchase' className="w-full sm:w-1/2 flex items-center justify-center p-3 border border-gray-300 rounded-xl font-bold">Quay lại</Link>
+                    )}
+                    <button
+                        type="button"
+                        onClick={handleCheckout}
+                        disabled={isSubmitting}
+                        aria-busy={isSubmitting}
+                        className={`w-full sm:w-1/2 flex items-center justify-center gap-2 p-3 rounded-xl text-white font-bold transition ${
+                            isSubmitting
+                                ? 'bg-orange-300 cursor-not-allowed'
+                                : 'bg-orange-400 hover:bg-orange-500 cursor-pointer'
+                        }`}
+                    >
+                        {isSubmitting && (
+                            <span
+                                className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
+                                aria-hidden="true"
+                            />
+                        )}
+                        <span>{isSubmitting ? 'Đang xử lý đơn hàng...' : 'Đặt hàng'}</span>
+                    </button>
                 </div>
             </div>
         </>
@@ -306,6 +343,12 @@ function CheckOut(){
         } catch {}
         return '';
     });
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [checkoutError, setCheckoutError] = useState('');
+    // Khóa đồng bộ bằng ref để chặn spam click xảy ra trước khi React kịp cập nhật state
+    const isSubmittingRef = useRef(false);
+    // Đánh dấu đơn hàng đã tạo thành công để không mở lại nút đặt hàng trong lúc chuyển trang
+    const orderCreatedRef = useRef(false);
     const navigate = useNavigate();
 
     useEffect(() => {
@@ -406,7 +449,45 @@ function CheckOut(){
     }, [storeSettings, totalPrice]);
     const orderTotal = totalPrice + shippingFee;
 
+    // Lấy hoặc tạo mới Idempotency-Key gắn với nội dung đặt hàng hiện tại.
+    // Giữ nguyên UUID nếu khách hàng retry cùng giao dịch (timeout / mất mạng),
+    // chỉ tạo UUID mới khi nội dung đơn thay đổi hoặc bắt đầu giao dịch mới.
+    const getOrCreateCheckoutIdempotencyKey = (payload) => {
+        const fingerprint = JSON.stringify({
+            ten_nguoi_nhan: payload.ten_nguoi_nhan,
+            so_dien_thoai_nhan: payload.so_dien_thoai_nhan,
+            dia_chi_giao_hang: payload.dia_chi_giao_hang,
+            ma_phuong_thuc: payload.ma_phuong_thuc,
+            ma_giam_gia: payload.ma_giam_gia,
+            ghi_chu: payload.ghi_chu,
+            items: payload.items
+                .map((it) => ({ ma_bien_the: it.ma_bien_the, so_luong: it.so_luong }))
+                .sort((a, b) => a.ma_bien_the - b.ma_bien_the),
+        });
+
+        try {
+            const saved = JSON.parse(sessionStorage.getItem('checkout_idempotency_state') || 'null');
+            if (saved && saved.fingerprint === fingerprint && saved.key) {
+                return saved.key;
+            }
+        } catch {}
+
+        const newKey = generateIdempotencyKey();
+        try {
+            sessionStorage.setItem(
+                'checkout_idempotency_state',
+                JSON.stringify({ fingerprint, key: newKey })
+            );
+        } catch {}
+        return newKey;
+    };
+
     const handleCheckout = async () => {
+        // Chặn tuyệt đối nhiều click liên tiếp hoặc gọi lại sau khi đơn đã tạo
+        if (isSubmittingRef.current || orderCreatedRef.current) {
+            return;
+        }
+
         const token = localStorage.getItem('token');
         const user = localStorage.getItem('user');
         if (!token || !user) {
@@ -415,21 +496,25 @@ function CheckOut(){
                 JSON.stringify({ info, paymentMethod })
             );
             sessionStorage.setItem('post_login_redirect', '/checkout/confirm');
-            alert('Bạn cần đăng nhập trước khi thanh toán');
+            setCheckoutError('Bạn cần đăng nhập trước khi thanh toán.');
             navigate('/login');
             return;
         }
 
         if (cartItems.length === 0) {
-            alert("Giỏ hàng trống");
+            setCheckoutError('Giỏ hàng của bạn đang trống.');
             return;
         }
-        
+
+        isSubmittingRef.current = true;
+        setIsSubmitting(true);
+        setCheckoutError('');
+
         try {
             const ma_phuong_thuc = PAYMENT_METHOD_IDS[paymentMethod] ?? 1;
 
-            const items = cartItems.map(i => { 
-                const meta = getMeta(i.ma_bien_the); 
+            const items = cartItems.map(i => {
+                const meta = getMeta(i.ma_bien_the);
                 return {
                     ma_bien_the: i.ma_bien_the,
                     ten_san_pham: meta.ten_san_pham,
@@ -452,41 +537,51 @@ function CheckOut(){
                 items
             };
 
-            const res = await checkout(payload);
+            const idempotencyKey = getOrCreateCheckoutIdempotencyKey(payload);
+            const res = await checkout(payload, idempotencyKey);
             const createdOrder = res?.data;
+
+            // Đánh dấu đã tạo đơn thành công -> giữ nút bị khóa đến khi rời trang
+            orderCreatedRef.current = true;
             sessionStorage.removeItem('pending_checkout_state');
+            sessionStorage.removeItem('checkout_idempotency_state');
             clearGuestCart();
 
-            if(paymentMethod === 'momo' && createdOrder?.ma_don_hang){
-                try{
+            if (paymentMethod === 'momo' && createdOrder?.ma_don_hang) {
+                try {
                     const momoRes = await createMomoPayment(createdOrder.ma_don_hang);
-                    if(momoRes?.payUrl){
+                    if (momoRes?.payUrl) {
                         window.location.href = momoRes.payUrl;
                         return;
                     }
-                }catch(momoErr) {
+                } catch (momoErr) {
                     console.error("Lỗi tạo thanh toán MoMo:", momoErr);
-                    alert("Không thể chuyển hướng đến cổng MoMo. Đơn hàng đã được lưu!");
                 }
             }
 
-            if(paymentMethod === 'vnpay' && createdOrder?.ma_don_hang){
+            if (paymentMethod === 'vnpay' && createdOrder?.ma_don_hang) {
                 try {
                     const vnpayRes = await createVnpayPayment(createdOrder.ma_don_hang);
-                    if(vnpayRes?.payUrl){
+                    if (vnpayRes?.payUrl) {
                         window.location.href = vnpayRes.payUrl;
                         return;
                     }
-                } catch (vnpayErr){
+                } catch (vnpayErr) {
                     console.error("Lỗi tạo thanh toán VNPAY:", vnpayErr);
-                    alert("Không thể chuyển hướng đến cổng VNPAY. Đơn hàng đã được lưu!");
                 }
             }
 
             navigate("/order");
         } catch (error) {
             console.error("Lỗi đặt hàng:", error);
-            alert("Đặt hàng thất bại");
+            const serverMsg = error?.response?.data?.message;
+            setCheckoutError(serverMsg || 'Đặt hàng thất bại. Vui lòng thử lại.');
+        } finally {
+            // Chỉ mở khóa lại nút nếu đơn hàng CHƯA được tạo thành công
+            if (!orderCreatedRef.current) {
+                isSubmittingRef.current = false;
+                setIsSubmitting(false);
+            }
         }
     };
 
@@ -506,7 +601,7 @@ function CheckOut(){
                                 <Route path="/" element={<CustomerInfo info={info} setInfo={setInfo} />} />
                                 <Route path="/info" element={<CustomerInfo info={info} setInfo={setInfo} />} />
                                 <Route path="/purchase" element={<Purchase info={info} paymentMethod={paymentMethod} setPaymentMethod={setSelectedPayment} paymentOptions={paymentOptions} />} />
-                                <Route path="/confirm" element={<Confirmation info={info} paymentMethod={paymentMethod} paymentOptions={paymentOptions} cartItems={cartItems} handleCheckout={handleCheckout} />} />
+                                <Route path="/confirm" element={<Confirmation info={info} paymentMethod={paymentMethod} paymentOptions={paymentOptions} cartItems={cartItems} handleCheckout={handleCheckout} isSubmitting={isSubmitting} checkoutError={checkoutError} />} />
                             </Routes>
                         </div>
 
