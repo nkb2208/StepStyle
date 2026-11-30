@@ -15,14 +15,12 @@ use OpenApi\Attributes as OA;
     type: 'http',
     scheme: 'bearer',
     bearerFormat: 'JWT',
-    description: 'Nhập JWT Access Token từ Auth Service (chỉ cần dán token, Swagger tự thêm tiền tố Bearer).'
 )]
 #[OA\SecurityScheme(
     securityScheme: 'internalApiKey',
     type: 'apiKey',
     in: 'header',
     name: 'X-Internal-Api-Key',
-    description: 'Khóa nội bộ BẮT BUỘC (khớp biến môi trường INTERNAL_API_KEY) dùng cho giao tiếp giữa các microservice.'
 )]
 #[OA\Tag(name: 'Cart', description: 'Quản lý giỏ hàng (CartController)')]
 #[OA\Tag(name: 'Orders', description: 'Vòng đời đơn hàng khách hàng (OrderController)')]
