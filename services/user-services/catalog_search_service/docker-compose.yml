@@ -1,21 +1,21 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: stepstyle-postgres
+  mysql:
+    image: mysql:8.4
+    container_name: stepstyle-catalog-mysql
     restart: unless-stopped
     environment:
-      POSTGRES_DB: stepstyle_catalog
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: stepstyle_catalog
+      TZ: Asia/Ho_Chi_Minh
     ports:
-      - "5432:5432"
+      - "3306:3306"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d stepstyle_catalog"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
     networks:
       - stepstyle-net
 
@@ -28,12 +28,12 @@ services:
     ports:
       - "8083:8080"
     depends_on:
-      postgres:
+      mysql:
         condition: service_healthy
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/stepstyle_catalog
-      SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/stepstyle_catalog?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
       SERVER_PORT: 8080
       APP_RANKING_PRIOR_MEAN: 3.5
       APP_RANKING_MIN_REVIEWS: 10.0
@@ -44,7 +44,7 @@ services:
       - stepstyle-net
 
 volumes:
-  postgres_data:
+  mysql_data:
     driver: local
 
 networks:
