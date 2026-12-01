@@ -128,28 +128,6 @@ class CartController extends Controller
         return $this->cartJsonResponse((int) $userId);
     }
 
-    public function getCart(Request $request, $userID)
-    {
-        [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
-        if ($authError) {
-            return $authError;
-        }
-
-        if (!is_numeric($userID) || (int) $userID <= 0) {
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'Mã người dùng không hợp lệ.',
-            ], 422);
-        }
-
-        [$userId, $ownerError] = $this->resolveAuthorizedUserId($request, $this->iamAuth, $authUser, (int) $userID);
-        if ($ownerError) {
-            return $ownerError;
-        }
-
-        return $this->cartJsonResponse($userId);
-    }
-
     public function updateCartItem(Request $request)
     {
         [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);

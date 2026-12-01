@@ -37,46 +37,6 @@
                 ]
             }
         },
-        "/api/cart/{userID}": {
-            "get": {
-                "tags": [
-                    "Cart"
-                ],
-                "summary": "Lấy giỏ hàng theo mã người dùng",
-                "operationId": "8234383d7d4bef2b2b45df820d55c11c",
-                "parameters": [
-                    {
-                        "name": "userID",
-                        "in": "path",
-                        "description": "Mã người dùng trong MySQL",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "example": 1
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Thông tin giỏ hàng"
-                    },
-                    "401": {
-                        "description": "Chưa đăng nhập"
-                    },
-                    "403": {
-                        "description": "Không có quyền truy cập giỏ hàng người khác"
-                    },
-                    "422": {
-                        "description": "Mã người dùng không hợp lệ"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    }
-                ]
-            }
-        },
         "/api/cart/add": {
             "post": {
                 "tags": [
@@ -409,42 +369,6 @@
                     },
                     "401": {
                         "description": "Chưa đăng nhập"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    }
-                ]
-            }
-        },
-        "/api/orders/user/{userId}": {
-            "get": {
-                "tags": [
-                    "Orders"
-                ],
-                "summary": "Lấy danh sách đơn hàng theo mã người dùng",
-                "operationId": "710ce114c7636488a325c993114366e3",
-                "parameters": [
-                    {
-                        "name": "userId",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "example": 1
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Danh sách đơn hàng của người dùng"
-                    },
-                    "401": {
-                        "description": "Chưa đăng nhập"
-                    },
-                    "403": {
-                        "description": "Không có quyền xem đơn của người khác"
                     }
                 },
                 "security": [

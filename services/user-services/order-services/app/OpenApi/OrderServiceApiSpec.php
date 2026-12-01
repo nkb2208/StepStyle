@@ -44,23 +44,6 @@ final class OrderServiceApiSpec
     )]
     public function getMyCart(): void {}
 
-    #[OA\Get(
-        path: '/api/cart/{userID}',
-        tags: ['Cart'],
-        summary: 'Lấy giỏ hàng theo mã người dùng',
-        security: [['bearerAuth' => []]],
-        parameters: [
-            new OA\Parameter(name: 'userID', in: 'path', required: true, description: 'Mã người dùng trong MySQL', schema: new OA\Schema(type: 'integer', example: 1)),
-        ],
-        responses: [
-            new OA\Response(response: 200, description: 'Thông tin giỏ hàng'),
-            new OA\Response(response: 401, description: 'Chưa đăng nhập'),
-            new OA\Response(response: 403, description: 'Không có quyền truy cập giỏ hàng người khác'),
-            new OA\Response(response: 422, description: 'Mã người dùng không hợp lệ'),
-        ]
-    )]
-    public function getCart(): void {}
-
     #[OA\Post(
         path: '/api/cart/add',
         tags: ['Cart'],
@@ -207,22 +190,6 @@ final class OrderServiceApiSpec
         ]
     )]
     public function getMyOrders(): void {}
-
-    #[OA\Get(
-        path: '/api/orders/user/{userId}',
-        tags: ['Orders'],
-        summary: 'Lấy danh sách đơn hàng theo mã người dùng',
-        security: [['bearerAuth' => []]],
-        parameters: [
-            new OA\Parameter(name: 'userId', in: 'path', required: true, schema: new OA\Schema(type: 'integer', example: 1)),
-        ],
-        responses: [
-            new OA\Response(response: 200, description: 'Danh sách đơn hàng của người dùng'),
-            new OA\Response(response: 401, description: 'Chưa đăng nhập'),
-            new OA\Response(response: 403, description: 'Không có quyền xem đơn của người khác'),
-        ]
-    )]
-    public function getOrders(): void {}
 
     #[OA\Get(
         path: '/api/orders/{orderId}',

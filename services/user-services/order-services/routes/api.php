@@ -13,7 +13,6 @@ Route::get('/user', function (Request $request) {
 Route::prefix('cart')->group(function () {
     Route::get('/me', [CartController::class, 'getMyCart']);
     Route::post('/add', [CartController::class, 'addToCart']);
-    Route::get('/{userID}', [CartController::class, 'getCart']);
     Route::put('/update', [CartController::class, 'updateCartItem']);
     Route::delete('/remove', [CartController::class, 'deleteItem']);
 });
@@ -21,7 +20,6 @@ Route::prefix('cart')->group(function () {
 Route::prefix('orders')->group(function () {
     Route::get('/me', [OrderController::class, 'getMyOrders']);
     Route::post('/checkout', [OrderController::class, 'checkout']);
-    Route::get('/user/{userId}', [OrderController::class, 'getOrders']);
     Route::get('/{orderId}', [OrderController::class, 'getOrderDetail'])->whereNumber('orderId');
     Route::put('/{orderId}/cancel', [OrderController::class, 'cancelOrder'])->whereNumber('orderId');
     Route::put('/{orderId}/confirm-received', [OrderController::class, 'confirmReceived'])->whereNumber('orderId');

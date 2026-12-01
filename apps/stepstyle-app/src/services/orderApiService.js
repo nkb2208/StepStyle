@@ -76,14 +76,6 @@ export const getMyCart = async () => {
   return response.data;
 };
 
-export const getCart = async (userId) => {
-  if (userId === null || userId === undefined || userId === '') {
-    return getMyCart();
-  }
-  const response = await orderApiClient.get(`/cart/${userId}`);
-  return response.data;
-};
-
 export const updateCartItem = async (userId, variantId, quantity, extra = {}) => {
   const payload = {
     ma_bien_the: variantId,
@@ -125,14 +117,6 @@ export const checkout = async (checkoutData, idempotencyKey = null) => {
 
 export const getMyOrders = async () => {
   const response = await orderApiClient.get('/orders/me');
-  return response.data;
-};
-
-export const getUserOrders = async (userId) => {
-  if (userId === null || userId === undefined || userId === '') {
-    return getMyOrders();
-  }
-  const response = await orderApiClient.get(`/orders/user/${userId}`);
   return response.data;
 };
 

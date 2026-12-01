@@ -244,36 +244,7 @@ class OrderController extends Controller
 
         return response()->json(['data' => $orders], 200);
     }
-
-    public function getOrders(Request $request, $userID)
-    {
-        [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);
-        if ($authError) {
-            return $authError;
-        }
-
-        if (!is_numeric($userID) || (int) $userID <= 0) {
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'Mã người dùng không hợp lệ.',
-            ], 422);
-        }
-
-        [$userId, $ownerError] = $this->resolveAuthorizedUserId($request, $this->iamAuth, $authUser, (int) $userID);
-        if ($ownerError) {
-            return $ownerError;
-        }
-
-        $orders = Order::with(['items', 'payment'])
-            ->where('ma_nguoi_dung', $userId)
-            ->orderBy('ngay_dat', 'desc')
-            ->get();
-
-        $this->enrichOrdersWithProductInfo($orders);
-
-        return response()->json(['data' => $orders], 200);
-    }
-
+    
     public function getOrderDetail(Request $request, $orderID)
     {
         [$authUser, $authError] = $this->authenticateUser($request, $this->iamAuth);

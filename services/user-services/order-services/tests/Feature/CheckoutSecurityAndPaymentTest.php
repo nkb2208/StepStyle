@@ -281,7 +281,6 @@ class CheckoutSecurityAndPaymentTest extends TestCase
         ]);
 
         // Customer 3 cannot access/modify Customer 4's cart
-        $this->withToken('token-c3')->getJson('/api/cart/4')->assertStatus(403);
         $this->withToken('token-c3')->postJson('/api/cart/add', [
             'ma_nguoi_dung' => 4,
             'ma_bien_the'   => 1,
@@ -303,7 +302,7 @@ class CheckoutSecurityAndPaymentTest extends TestCase
             'ma_bien_the'   => 1,
             'so_luong'      => 2,
         ])->assertStatus(200);
-        $this->withToken('token-c3')->getJson('/api/cart/3')->assertStatus(200);
+        $this->withToken('token-c3')->getJson('/api/cart/me')->assertStatus(200);
 
         // Customer 3 cannot checkout for Customer 4
         $this->withToken('token-c3')->postJson('/api/orders/checkout', [
@@ -331,7 +330,6 @@ class CheckoutSecurityAndPaymentTest extends TestCase
         ]);
 
         // Customer 3 cannot view, cancel, or pay Customer 4's order
-        $this->withToken('token-c3')->getJson('/api/orders/user/4')->assertStatus(403);
         $this->withToken('token-c3')->getJson("/api/orders/{$orderId}")->assertStatus(403);
         $this->withToken('token-c3')->getJson("/api/payments/{$orderId}/status")->assertStatus(403);
         $this->withToken('token-c3')->putJson("/api/orders/{$orderId}/cancel")->assertStatus(403);
@@ -628,9 +626,22 @@ class CheckoutSecurityAndPaymentTest extends TestCase
             ->assertStatus(200)
             ->assertJsonCount(1, 'data.items');
 
-        // Still CANNOT access Customer 3's cart or orders (403 Forbidden)
-        $this->withToken('token-newbuyer')->getJson('/api/cart/3')->assertStatus(403);
-        $this->withToken('token-newbuyer')->getJson('/api/orders/user/3')->assertStatus(403);
+        // Still CANNOT modify Customer 3's cart or checkout on behalf of Customer 3 (403 Forbidden)
+        $this->withToken('token-newbuyer')->postJson('/api/cart/add', [
+            'ma_nguoi_dung' => 3,
+            'ma_bien_the'   => 1,
+            'so_luong'      => 1,
+        ])->assertStatus(403);
+        $this->withToken('token-newbuyer')
+            ->withHeader('Idempotency-Key', 'test-idem-newbuyer-forbid-001')
+            ->postJson('/api/orders/checkout', [
+                'ma_nguoi_dung'      => 3,
+                'ten_nguoi_nhan'     => 'Kẻ tấn công',
+                'so_dien_thoai_nhan' => '0911222333',
+                'dia_chi_giao_hang'  => 'TP.HCM',
+                'ma_phuong_thuc'     => 1,
+                'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
+            ])->assertStatus(403);
 
         // Can checkout own order and view via /api/orders/me
         $this->withToken('token-newbuyer')
