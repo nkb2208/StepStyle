@@ -256,6 +256,8 @@ services:
         condition: service_healthy
       auth:
         condition: service_healthy
+      catalog-service:
+        condition: service_healthy
     restart: unless-stopped
   loyalty:
     build:
@@ -311,6 +313,8 @@ services:
         condition: service_healthy
       checkout-service:
         condition: service_started
+      catalog-service:
+        condition: service_healthy
     restart: unless-stopped
 
   catalog-service:
@@ -325,6 +329,9 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/stepstyle_catalog?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      JWKS_URL: http://auth:4000/.well-known/jwks.json
+      JWT_ISSUER: ${JWT_ISSUER:-auth.yourdomain.com}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-api.yourdomain.com}
       APP_RANKING_PRIOR_MEAN: 3.5
       APP_RANKING_MIN_REVIEWS: 10.0
       APP_RANKING_RATING_WEIGHT: 2.0
@@ -347,7 +354,7 @@ services:
       dockerfile: Dockerfile
     container_name: stepstyle-frontend
     ports:
-      - "5173:80"
+      - "5175:80"
     restart: unless-stopped
 volumes:
 

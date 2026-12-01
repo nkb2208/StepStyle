@@ -180,13 +180,25 @@ function ProDuctDetail() {
                 setFetching(true);
                 setNotFound(false);
 
-                const allProducts = await getPublicProducts();
+                let allProducts = [];
                 let current = null;
 
                 if (id) {
-                    current = await getPublicProductById(id);
-                } else if (allProducts.length > 0) {
-                    current = allProducts[0];
+                    const [detailRes, listRes] = await Promise.allSettled([
+                        getPublicProductById(id),
+                        getPublicProducts({ sizePerPage: 8 }),
+                    ]);
+                    if (detailRes.status === "fulfilled") {
+                        current = detailRes.value;
+                    }
+                    if (listRes.status === "fulfilled" && Array.isArray(listRes.value)) {
+                        allProducts = listRes.value;
+                    }
+                } else {
+                    allProducts = await getPublicProducts({ sizePerPage: 8 });
+                    if (allProducts.length > 0) {
+                        current = await getPublicProductById(allProducts[0].ma_san_pham);
+                    }
                 }
 
                 if (!active) return;

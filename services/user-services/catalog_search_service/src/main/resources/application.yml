@@ -30,6 +30,10 @@ spring:
     locations: classpath:db/migration
 
 app:
+  security:
+    jwks-url: ${JWKS_URL:http://localhost:4000/.well-known/jwks.json}
+    jwt-issuer: ${JWT_ISSUER:auth.yourdomain.com}
+    jwt-audience: ${JWT_AUDIENCE:api.yourdomain.com}
   ranking:
     prior-mean: ${APP_RANKING_PRIOR_MEAN:3.5}
     min-reviews: ${APP_RANKING_MIN_REVIEWS:10.0}

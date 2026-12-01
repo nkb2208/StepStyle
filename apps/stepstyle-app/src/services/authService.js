@@ -52,8 +52,8 @@ export const register = async (userData) => {
   return response.data;
 };
 
-export const refreshToken = async () => {
-  const currentRefreshToken = localStorage.getItem('refreshToken');
+export const refreshToken = async (overrideRefreshToken) => {
+  const currentRefreshToken = overrideRefreshToken || localStorage.getItem('refreshToken');
   if (!currentRefreshToken) {
     throw new Error('No refresh token available');
   }
