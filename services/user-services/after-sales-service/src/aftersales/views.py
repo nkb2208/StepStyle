@@ -103,7 +103,6 @@ def _resolve_actor(request) -> tuple[int | None, str]:
 
 
 def _assert_owner_only(request, owner_user_id: int) -> int:
-    """Chỉ duy nhất chính chủ mới được phép thực hiện (kể cả ADMIN cũng không được thao tác hộ)."""
     actor_id, _ = _resolve_actor(request)
     if actor_id is None:
         raise PermissionDenied(
@@ -111,6 +110,23 @@ def _assert_owner_only(request, owner_user_id: int) -> int:
         )
     if actor_id != owner_user_id:
         raise PermissionDenied("Chỉ chính chủ tài khoản tạo dữ liệu này mới có quyền thực hiện thao tác này.")
+    return actor_id
+
+
+def _assert_customer_owner_only(request, owner_user_id: int) -> int:
+    actor_id, role = _resolve_actor(request)
+    if role == "ADMIN":
+        raise PermissionDenied(
+            "Admin không có quyền chỉnh sửa nội dung yêu cầu hậu mãi của khách hàng."
+        )
+    if actor_id is None:
+        raise PermissionDenied(
+            "Vui lòng truyền header X-User-Id (hoặc query param ma_nguoi_dung) để xác minh chính chủ."
+        )
+    if actor_id != owner_user_id:
+        raise PermissionDenied(
+            "Chỉ khách hàng chính chủ tạo yêu cầu này mới có quyền chỉnh sửa."
+        )
     return actor_id
 
 
@@ -212,12 +228,10 @@ class DanhGiaViewSet(
         serializer.is_valid(raise_exception=True)
         validated = serializer.validated_data
 
-        # Nếu client gửi kèm X-User-Id header thì bắt buộc khớp với ma_nguoi_dung trong body
         header_user = _parse_optional_int(request.headers.get("X-User-Id"), "X-User-Id")
         if header_user is not None and header_user != validated["ma_nguoi_dung"]:
             raise PermissionDenied("Header X-User-Id không khớp với ma_nguoi_dung trong yêu cầu.")
 
-        # Xác minh qua API contract của Order Service: đúng chủ đơn + DELIVERED + có sản phẩm này
         verify_order_purchase(
             ma_don_hang=validated["ma_don_hang"],
             ma_nguoi_dung=validated["ma_nguoi_dung"],
@@ -225,7 +239,6 @@ class DanhGiaViewSet(
             require_delivered=True,
         )
 
-        # Kiểm tra trùng đánh giá cho (ma_don_hang, ma_san_pham) trước khi lưu
         if DanhGia.objects.filter(
             ma_don_hang=validated["ma_don_hang"],
             ma_san_pham=validated["ma_san_pham"],
@@ -249,7 +262,6 @@ class DanhGiaViewSet(
                 status=status.HTTP_409_CONFLICT,
             )
 
-        # Đẩy metrics đánh giá về Catalog & Search Service (best-effort)
         self._push_catalog_metrics(instance.ma_san_pham, review_count_delta=1)
 
         output_serializer = DanhGiaSerializer(
@@ -344,8 +356,8 @@ class DanhGiaViewSet(
         ],
     ),
     update=extend_schema(
-        summary="Cập nhật yêu cầu hậu mãi khi đang PENDING (chính chủ / admin)",
-        parameters=ACTOR_OR_ADMIN_PARAMS,
+        summary="Cập nhật yêu cầu hậu mãi khi đang PENDING (chỉ khách hàng chính chủ)",
+        parameters=OWNER_ONLY_PARAMS,
         request=YeuCauHauMaiUpdateSerializer,
         responses=YeuCauHauMaiSerializer,
     ),
@@ -409,7 +421,6 @@ class YeuCauHauMaiViewSet(
         if header_user is not None and header_user != validated["ma_nguoi_dung"]:
             raise PermissionDenied("Header X-User-Id không khớp với ma_nguoi_dung trong yêu cầu.")
 
-        # EXCHANGE và RETURN yêu cầu đơn hàng đã DELIVERED; SUPPORT chỉ cần đúng chủ đơn
         require_delivered = validated["loai_yeu_cau"] in {"EXCHANGE", "RETURN"}
         verify_order_purchase(
             ma_don_hang=validated["ma_don_hang"],
@@ -418,7 +429,6 @@ class YeuCauHauMaiViewSet(
             require_delivered=require_delivered,
         )
 
-        # Chặn trùng yêu cầu đang chờ xử lý (PENDING)
         duplicate_qs = YeuCauHauMai.objects.filter(
             ma_nguoi_dung=validated["ma_nguoi_dung"],
             ma_don_hang=validated["ma_don_hang"],
@@ -459,7 +469,7 @@ class YeuCauHauMaiViewSet(
 
     def update(self, request, *args, **kwargs):
         instance = self.get_object()
-        _assert_owner_or_admin(request, instance.ma_nguoi_dung)
+        _assert_customer_owner_only(request, instance.ma_nguoi_dung)
 
         if instance.trang_thai != "PENDING":
             return Response(

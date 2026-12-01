@@ -19,6 +19,8 @@ Một hệ thống thương mại điện tử bán giày dép được xây d�
 docker compose up -d --build
 ```
 
+Truy cập Swagger UI tại: **`http://localhost:8005/api/docs/`
+
 Lệnh trên sẽ tự động khởi tạo cơ sở dữ liệu và toàn bộ các service:
 
 | Service | Container | Cổng (Port) | Mô tả / Swagger Docs |

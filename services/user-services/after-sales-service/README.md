@@ -95,7 +95,7 @@ Hệ thống hỗ trợ 2 vai trò: `CUSTOMER` và `ADMIN`.
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/requests` | Public | Danh sách yêu cầu (lọc `ma_nguoi_dung`, `ma_don_hang`, `loai_yeu_cau`, `trang_thai`) |
 | `POST` | `/api/v1/requests` | Chính chủ đơn hàng | Tạo yêu cầu (`EXCHANGE`/`RETURN` yêu cầu đơn `DELIVERED`; `SUPPORT` yêu cầu đúng chủ đơn) |
-| `PUT` | `/api/v1/requests/{id}` | `X-User-Id` (chính chủ) hoặc `X-User-Role: ADMIN` | Cập nhật yêu cầu khi đang `PENDING` |
+| `PUT` | `/api/v1/requests/{id}` | **Chỉ khách hàng chính chủ** (`X-User-Id` / `ma_nguoi_dung`) | Cập nhật yêu cầu khi đang `PENDING` (Admin không có quyền chỉnh sửa) |
 | `POST` | `/api/v1/requests/{id}/cancel` | `X-User-Id` (chính chủ) hoặc `X-User-Role: ADMIN` | Hủy yêu cầu đang `PENDING` → `CANCELLED` |
 | `PUT` | `/api/v1/requests/{id}/process` | `X-User-Role: ADMIN` | Admin duyệt / từ chối / hoàn tất theo state machine và ghi phản hồi |
 | `DELETE` | `/api/v1/requests/{id}` | `X-User-Id` (chính chủ) hoặc `X-User-Role: ADMIN` | Xóa yêu cầu (chỉ khi `PENDING` hoặc `CANCELLED`) |

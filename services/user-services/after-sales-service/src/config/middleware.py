@@ -1,9 +1,3 @@
-"""Lightweight CORS middleware cho After-Sales & Feedback Service.
-
-Đọc danh sách origin cho phép từ settings.CORS_ORIGINS (biến môi trường CORS_ORIGINS)
-để trình duyệt Frontend gọi trực tiếp tới /api/v1/* kèm các header X-User-Id / X-User-Role.
-"""
-
 from __future__ import annotations
 
 from django.conf import settings
@@ -41,7 +35,6 @@ class CorsMiddleware:
     def __call__(self, request):
         origin = request.headers.get("Origin")
 
-        # Phản hồi trực tiếp CORS preflight request
         if request.method == "OPTIONS" and origin and request.headers.get("Access-Control-Request-Method"):
             response = HttpResponse(status=204)
             self._apply_cors_headers(response, origin)
