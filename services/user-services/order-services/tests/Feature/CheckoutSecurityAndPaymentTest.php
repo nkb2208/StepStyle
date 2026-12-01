@@ -329,12 +329,10 @@ class CheckoutSecurityAndPaymentTest extends TestCase
             'ngay_cap_nhat'       => now(),
         ]);
 
-        // Customer 3 cannot view, cancel, or pay Customer 4's order
+        // Customer 3 cannot view, cancel, or inspect payment status of Customer 4's order
         $this->withToken('token-c3')->getJson("/api/orders/{$orderId}")->assertStatus(403);
         $this->withToken('token-c3')->getJson("/api/payments/{$orderId}/status")->assertStatus(403);
         $this->withToken('token-c3')->putJson("/api/orders/{$orderId}/cancel")->assertStatus(403);
-        $this->withToken('token-c3')->postJson("/api/payments/{$orderId}/momo")->assertStatus(403);
-        $this->withToken('token-c3')->postJson("/api/payments/{$orderId}/vnpay")->assertStatus(403);
 
         // Admin CAN view customer's order detail
         $this->withToken('token-admin')->getJson("/api/orders/{$orderId}")->assertStatus(200);
@@ -461,153 +459,50 @@ class CheckoutSecurityAndPaymentTest extends TestCase
         $this->assertSame(0, (int) DB::table('magiamgia')->where('ma_giam_gia', 1)->value('so_luong_da_dung'));
     }
 
-    public function test_momo_ipn_and_callback_verify_signature_amount_and_idempotency(): void
+    public function test_checkout_only_allows_cod_and_momo_vnpay_routes_are_removed(): void
     {
         $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
 
+        // Đặt hàng với MoMo (3) hoặc VNPay (4) đều bị từ chối 422 vì chỉ hỗ trợ COD
+        foreach ([2, 3, 4] as $nonCodId) {
+            $this->withToken('token-c3')
+                ->withHeader('Idempotency-Key', "test-idem-noncod-{$nonCodId}-001")
+                ->postJson('/api/orders/checkout', [
+                    'ma_nguoi_dung'      => 3,
+                    'ten_nguoi_nhan'     => 'Nguyễn Văn A',
+                    'so_dien_thoai_nhan' => '0901234567',
+                    'dia_chi_giao_hang'  => 'TP.HCM',
+                    'ma_phuong_thuc'     => $nonCodId,
+                    'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
+                ])->assertStatus(422);
+        }
+
+        // Đặt hàng COD (1) thành công và xem trạng thái thanh toán qua /api/payments/{orderId}/status
         $checkout = $this->withToken('token-c3')
-            ->withHeader('Idempotency-Key', 'test-idem-momo-001')
+            ->withHeader('Idempotency-Key', 'test-idem-cod-only-001')
             ->postJson('/api/orders/checkout', [
-            'ma_nguoi_dung'      => 3,
-            'ten_nguoi_nhan'     => 'Nguyễn Văn A',
-            'so_dien_thoai_nhan' => '0901234567',
-            'dia_chi_giao_hang'  => 'TP.HCM',
-            'ma_phuong_thuc'     => 3,
-            'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
-        ])->assertStatus(200);
+                'ma_nguoi_dung'      => 3,
+                'ten_nguoi_nhan'     => 'Nguyễn Văn A',
+                'so_dien_thoai_nhan' => '0901234567',
+                'dia_chi_giao_hang'  => 'TP.HCM',
+                'ma_phuong_thuc'     => 1,
+                'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
+            ])->assertStatus(200);
 
         $orderId = (int) $checkout->json('data.ma_don_hang');
-        $expectedAmount = (int) $checkout->json('data.tong_thanh_toan'); // 200,000 + 35,000 = 235,000
 
-        $partnerCode = env('MOMO_PARTNER_CODE') ?: 'MOMOBKUN20180529';
-        $accessKey = env('MOMO_ACCESS_KEY') ?: 'klm05TvNBzhg7h7j';
-        $secretKey = env('MOMO_SECRET_KEY') ?: 'at67qH6mk8w5Y1nAyMoYKMWACiEi2bsa';
-
-        $buildMomoPayload = function (int $amount, string $transId, int $resultCode = 0, bool $corruptSig = false) use ($orderId, $partnerCode, $accessKey, $secretKey) {
-            $payload = [
-                'partnerCode'  => $partnerCode,
-                'orderId'      => "{$orderId}_1700000000",
-                'requestId'    => "{$orderId}_1700000000",
-                'amount'       => $amount,
-                'orderInfo'    => "Thanh toan don hang #{$orderId}",
-                'orderType'    => 'momo_wallet',
-                'transId'      => $transId,
-                'resultCode'   => $resultCode,
-                'message'      => 'Successful.',
-                'payType'      => 'qr',
-                'responseTime' => 1700000100,
-                'extraData'    => '',
-            ];
-            $rawHash = "accessKey={$accessKey}&amount={$payload['amount']}&extraData={$payload['extraData']}&message={$payload['message']}&orderId={$payload['orderId']}&orderInfo={$payload['orderInfo']}&orderType={$payload['orderType']}&partnerCode={$payload['partnerCode']}&payType={$payload['payType']}&requestId={$payload['requestId']}&responseTime={$payload['responseTime']}&resultCode={$payload['resultCode']}&transId={$payload['transId']}";
-            $payload['signature'] = $corruptSig ? 'invalid_signature_value' : hash_hmac('sha256', $rawHash, $secretKey);
-            return $payload;
-        };
-
-        // 1. Invalid signature -> 400, payment remains PENDING
-        $this->postJson('/api/payments/momo/ipn', $buildMomoPayload($expectedAmount, 'MOMO_TX_01', 0, true))
-            ->assertStatus(400)
-            ->assertJsonPath('code', 'INVALID_SIGNATURE');
-        $this->assertSame('PENDING', DB::table('thanhtoan')->where('ma_don_hang', $orderId)->value('trang_thai_thanh_toan'));
-
-        // 2. Tampered amount (even with valid signature) -> 400, payment remains PENDING
-        $this->postJson('/api/payments/momo/ipn', $buildMomoPayload(1000, 'MOMO_TX_02', 0, false))
-            ->assertStatus(400)
-            ->assertJsonPath('code', 'INVALID_AMOUNT');
-        $this->assertSame('PENDING', DB::table('thanhtoan')->where('ma_don_hang', $orderId)->value('trang_thai_thanh_toan'));
-
-        // 3. Valid signed IPN -> 200, payment updated to SUCCESS with transId
-        $this->postJson('/api/payments/momo/ipn', $buildMomoPayload($expectedAmount, 'MOMO_TX_REAL', 0, false))
-            ->assertStatus(200)
-            ->assertJsonPath('code', 'PAYMENT_CONFIRMED');
-        $this->assertSame('SUCCESS', DB::table('thanhtoan')->where('ma_don_hang', $orderId)->value('trang_thai_thanh_toan'));
-        $this->assertSame('MOMO_TX_REAL', DB::table('thanhtoan')->where('ma_don_hang', $orderId)->value('ma_giao_dich_cong'));
-
-        // 4. Duplicate IPN -> 200 ALREADY_CONFIRMED (idempotent)
-        $this->postJson('/api/payments/momo/ipn', $buildMomoPayload($expectedAmount, 'MOMO_TX_REAL', 0, false))
-            ->assertStatus(200)
-            ->assertJsonPath('code', 'ALREADY_CONFIRMED');
-
-        // 5. Frontend queries authoritative backend payment status
         $this->withToken('token-c3')
             ->getJson("/api/payments/{$orderId}/status")
             ->assertStatus(200)
-            ->assertJsonPath('data.trang_thai_thanh_toan', 'SUCCESS')
-            ->assertJsonPath('data.ma_giao_dich', 'MOMO_TX_REAL');
-    }
+            ->assertJsonPath('data.trang_thai_thanh_toan', 'PENDING');
 
-    public function test_vnpay_ipn_and_callback_verify_signature_amount_and_redirect(): void
-    {
-        $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
-
-        $checkout = $this->withToken('token-c3')
-            ->withHeader('Idempotency-Key', 'test-idem-vnpay-001')
-            ->postJson('/api/orders/checkout', [
-            'ma_nguoi_dung'      => 3,
-            'ten_nguoi_nhan'     => 'Nguyễn Văn A',
-            'so_dien_thoai_nhan' => '0901234567',
-            'dia_chi_giao_hang'  => 'TP.HCM',
-            'ma_phuong_thuc'     => 4,
-            'items'              => [['ma_bien_the' => 2, 'so_luong' => 1]],
-        ])->assertStatus(200);
-
-        $orderId = (int) $checkout->json('data.ma_don_hang');
-        $expectedAmount = (int) $checkout->json('data.tong_thanh_toan'); // 1,000,000 (free shipping >= 500,000)
-        $this->assertSame(1000000, $expectedAmount);
-
-        // Verify payment_vnpay URL points ReturnUrl to Backend callback
-        $payInit = $this->withToken('token-c3')
-            ->postJson("/api/payments/{$orderId}/vnpay")
-            ->assertStatus(200);
-        $this->assertStringContainsString(urlencode('/api/payments/vnpay/callback'), $payInit->json('payUrl'));
-
-        $tmnCode = env('VNPAY_TMN_CODE') ?: 'H0FXLGFO';
-        $hashSecret = env('VNPAY_HASH_SECRET') ?: 'IJVDDNUKRJBYDUZUQPYVQCJEIBMTNRRU';
-
-        $buildVnpayQuery = function (int $vnpAmount, string $txNo, string $respCode = '00', bool $corruptSig = false) use ($orderId, $tmnCode, $hashSecret) {
-            $params = [
-                'vnp_Amount'            => (string) $vnpAmount,
-                'vnp_BankCode'          => 'NCB',
-                'vnp_OrderInfo'         => "Thanh toan don hang StepStyle {$orderId}",
-                'vnp_ResponseCode'      => $respCode,
-                'vnp_TmnCode'           => $tmnCode,
-                'vnp_TransactionNo'     => $txNo,
-                'vnp_TransactionStatus' => $respCode,
-                'vnp_TxnRef'            => "{$orderId}_1700000000",
-            ];
-            ksort($params);
-            $parts = [];
-            foreach ($params as $k => $v) {
-                $parts[] = urlencode($k) . '=' . urlencode($v);
-            }
-            $params['vnp_SecureHash'] = $corruptSig ? 'badhash' : hash_hmac('sha512', implode('&', $parts), $hashSecret);
-            return http_build_query($params);
-        };
-
-        // 1. Invalid signature -> RspCode 97
-        $this->getJson('/api/payments/vnpay/ipn?' . $buildVnpayQuery($expectedAmount * 100, 'VNP_TX_01', '00', true))
-            ->assertStatus(200)
-            ->assertJsonPath('RspCode', '97');
-        $this->assertSame('PENDING', DB::table('thanhtoan')->where('ma_don_hang', $orderId)->value('trang_thai_thanh_toan'));
-
-        // 2. Wrong amount -> RspCode 04
-        $this->getJson('/api/payments/vnpay/ipn?' . $buildVnpayQuery(500000, 'VNP_TX_02', '00', false))
-            ->assertStatus(200)
-            ->assertJsonPath('RspCode', '04');
-        $this->assertSame('PENDING', DB::table('thanhtoan')->where('ma_don_hang', $orderId)->value('trang_thai_thanh_toan'));
-
-        // 3. Valid callback updates DB and redirects to Frontend /order
-        $callbackRes = $this->get('/api/payments/vnpay/callback?' . $buildVnpayQuery($expectedAmount * 100, 'VNP_TX_REAL', '00', false));
-        $callbackRes->assertStatus(302);
-        $this->assertStringContainsString('/order?gateway=vnpay', (string) $callbackRes->headers->get('Location'));
-        $this->assertStringContainsString('paymentStatus=success', (string) $callbackRes->headers->get('Location'));
-
-        $this->assertSame('SUCCESS', DB::table('thanhtoan')->where('ma_don_hang', $orderId)->value('trang_thai_thanh_toan'));
-        $this->assertSame('VNP_TX_REAL', DB::table('thanhtoan')->where('ma_don_hang', $orderId)->value('ma_giao_dich_cong'));
-
-        // 4. Subsequent IPN after callback -> RspCode 02 (Order already confirmed, idempotent)
-        $this->getJson('/api/payments/vnpay/ipn?' . $buildVnpayQuery($expectedAmount * 100, 'VNP_TX_REAL', '00', false))
-            ->assertStatus(200)
-            ->assertJsonPath('RspCode', '02');
+        // Các endpoint MoMo và VNPay đã bị xóa -> 404
+        $this->withToken('token-c3')->postJson("/api/payments/{$orderId}/momo")->assertStatus(404);
+        $this->withToken('token-c3')->postJson("/api/payments/{$orderId}/vnpay")->assertStatus(404);
+        $this->postJson('/api/payments/momo/ipn', [])->assertStatus(404);
+        $this->get('/api/payments/momo/callback')->assertStatus(404);
+        $this->get('/api/payments/vnpay/ipn')->assertStatus(404);
+        $this->get('/api/payments/vnpay/callback')->assertStatus(404);
     }
 
     public function test_newly_registered_iam_user_is_auto_synced_and_keeps_ownership_isolation(): void
@@ -780,71 +675,34 @@ class CheckoutSecurityAndPaymentTest extends TestCase
     {
         $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
 
-        // Tạo đơn MoMo (ma_phuong_thuc = 3) chưa thanh toán (PENDING)
-        $checkout = $this->withToken('token-c3')
-            ->withHeader('Idempotency-Key', 'test-idem-momo-confirm-001')
-            ->postJson('/api/orders/checkout', [
-                'ma_nguoi_dung'      => 3,
-                'ten_nguoi_nhan'     => 'Nguyễn Văn A',
-                'so_dien_thoai_nhan' => '0901234567',
-                'dia_chi_giao_hang'  => 'TP.HCM',
-                'ma_phuong_thuc'     => 3,
-                'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
-            ])->assertStatus(200);
+        // Seed 1 đơn lịch sử thanh toán không phải COD (ma_phuong_thuc = 3) đang SHIPPED + PENDING
+        $orderId = DB::table('donhang')->insertGetId([
+            'ma_nguoi_dung'       => 3,
+            'ten_nguoi_nhan'      => 'Nguyễn Văn A',
+            'so_dien_thoai_nhan'  => '0901234567',
+            'dia_chi_giao_hang'   => 'TP.HCM',
+            'tong_tien_hang'      => 200000,
+            'tien_giam_gia'       => 0,
+            'phi_van_chuyen'      => 35000,
+            'tong_thanh_toan'     => 235000,
+            'trang_thai_don_hang' => 'SHIPPED',
+            'ngay_dat'            => now(),
+            'ngay_cap_nhat'       => now(),
+        ]);
+        DB::table('thanhtoan')->insert([
+            'ma_don_hang'           => $orderId,
+            'ma_phuong_thuc'        => 3,
+            'so_tien'               => 235000,
+            'trang_thai_thanh_toan' => 'PENDING',
+            'ngay_tao'              => now(),
+        ]);
 
-        $orderId = (int) $checkout->json('data.ma_don_hang');
-        DB::table('donhang')->where('ma_don_hang', $orderId)->update(['trang_thai_don_hang' => 'SHIPPED']);
-
-        // Xác nhận nhận hàng -> đơn chuyển DELIVERED nhưng thanh toán MoMo KHÔNG tự động nhảy sang SUCCESS
+        // Xác nhận nhận hàng -> đơn chuyển DELIVERED nhưng thanh toán non-COD KHÔNG tự động nhảy sang SUCCESS
         $this->withToken('token-c3')
             ->putJson("/api/orders/{$orderId}/confirm-received")
             ->assertStatus(200)
             ->assertJsonPath('data.trang_thai_don_hang', 'DELIVERED')
             ->assertJsonPath('data.payment.trang_thai_thanh_toan', 'PENDING');
-    }
-
-    public function test_payment_momo_and_vnpay_reject_mismatched_payment_method(): void
-    {
-        $this->fakeIamAndLoyalty('customer3@example.com', 'CUSTOMER');
-
-        // Tạo đơn COD (ma_phuong_thuc = 1)
-        $codCheckout = $this->withToken('token-c3')
-            ->withHeader('Idempotency-Key', 'test-idem-mismatch-cod-001')
-            ->postJson('/api/orders/checkout', [
-                'ma_nguoi_dung'      => 3,
-                'ten_nguoi_nhan'     => 'Nguyễn Văn A',
-                'so_dien_thoai_nhan' => '0901234567',
-                'dia_chi_giao_hang'  => 'TP.HCM',
-                'ma_phuong_thuc'     => 1,
-                'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
-            ])->assertStatus(200);
-
-        $codOrderId = (int) $codCheckout->json('data.ma_don_hang');
-
-        // Đơn COD gọi MoMo hoặc VNPay phải bị chặn 422
-        $this->withToken('token-c3')
-            ->postJson("/api/payments/{$codOrderId}/momo")
-            ->assertStatus(422);
-        $this->withToken('token-c3')
-            ->postJson("/api/payments/{$codOrderId}/vnpay")
-            ->assertStatus(422);
-
-        // Đơn MoMo (3) gọi VNPay phải bị chặn 422
-        $momoCheckout = $this->withToken('token-c3')
-            ->withHeader('Idempotency-Key', 'test-idem-mismatch-momo-001')
-            ->postJson('/api/orders/checkout', [
-                'ma_nguoi_dung'      => 3,
-                'ten_nguoi_nhan'     => 'Nguyễn Văn A',
-                'so_dien_thoai_nhan' => '0901234567',
-                'dia_chi_giao_hang'  => 'TP.HCM',
-                'ma_phuong_thuc'     => 3,
-                'items'              => [['ma_bien_the' => 1, 'so_luong' => 1]],
-            ])->assertStatus(200);
-
-        $momoOrderId = (int) $momoCheckout->json('data.ma_don_hang');
-        $this->withToken('token-c3')
-            ->postJson("/api/payments/{$momoOrderId}/vnpay")
-            ->assertStatus(422);
     }
 
     public function test_verify_purchase_requires_internal_api_key(): void

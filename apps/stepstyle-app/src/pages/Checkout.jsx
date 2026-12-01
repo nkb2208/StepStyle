@@ -2,7 +2,7 @@ import Footer from "../layouts/Footer";
 import NavBar from "../layouts/NavBar";
 import { Link, Route, Routes, useNavigate } from "react-router-dom";
 import { useState, useEffect, useMemo, useRef } from "react";
-import { checkout, createMomoPayment, createVnpayPayment, generateIdempotencyKey } from "../services/orderApiService";
+import { checkout, generateIdempotencyKey } from "../services/orderApiService";
 import { getPublicSettings } from "../services/storefrontSettingsService";
 import { getPublicProducts, getEffectivePrice, FALLBACK_PRODUCT_IMAGE } from "../services/storefrontProductService";
 import { getMembership, getProfile as getLoyaltyProfile, listAddresses } from "../services/loyaltyService";
@@ -13,17 +13,10 @@ const DEFAULT_FREE_SHIPPING_THRESHOLD = 3000000;
 
 const DEFAULT_PAYMENT_OPTIONS = [
     { code: 'cod', name: 'Thanh toán khi nhận hàng (COD)', description: null },
-    { code: 'bank_transfer', name: 'Chuyển khoản ngân hàng (VietQR)', description: null },
-    { code: 'momo', name: 'Ví điện tử MoMo', description: null },
-    { code: 'vnpay', name: 'VNPay QR / Thẻ ATM', description: null },
 ];
 
 const PAYMENT_METHOD_IDS = {
     cod: 1,
-    bank_transfer: 2,
-    bank: 2,
-    momo: 3,
-    vnpay: 4,
 };
 
 const getStoredMeta = (ma_bien_the) => {
@@ -776,36 +769,11 @@ function CheckOut(){
             };
 
             const idempotencyKey = getOrCreateCheckoutIdempotencyKey(payload);
-            const res = await checkout(payload, idempotencyKey);
-            const createdOrder = res?.data;
+            await checkout(payload, idempotencyKey);
             orderCreatedRef.current = true;
             sessionStorage.removeItem('pending_checkout_state');
             sessionStorage.removeItem('checkout_idempotency_state');
             clearGuestCart();
-
-            if (paymentMethod === 'momo' && createdOrder?.ma_don_hang) {
-                try {
-                    const momoRes = await createMomoPayment(createdOrder.ma_don_hang);
-                    if (momoRes?.payUrl) {
-                        window.location.href = momoRes.payUrl;
-                        return;
-                    }
-                } catch (momoErr) {
-                    console.error("Lỗi tạo thanh toán MoMo:", momoErr);
-                }
-            }
-
-            if (paymentMethod === 'vnpay' && createdOrder?.ma_don_hang) {
-                try {
-                    const vnpayRes = await createVnpayPayment(createdOrder.ma_don_hang);
-                    if (vnpayRes?.payUrl) {
-                        window.location.href = vnpayRes.payUrl;
-                        return;
-                    }
-                } catch (vnpayErr) {
-                    console.error("Lỗi tạo thanh toán VNPAY:", vnpayErr);
-                }
-            }
 
             navigate("/order");
         } catch (error) {

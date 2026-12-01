@@ -5,7 +5,7 @@ namespace App\OpenApi;
 use OpenApi\Attributes as OA;
 
 #[OA\Info(
-    version: '1.1.0',
+    version: '1.2.0',
     title: 'StepStyle Order & Payment Service API',
 )]
 #[OA\Server(url: 'http://localhost:8000', description: 'Docker / Localhost (8000)')]
@@ -24,7 +24,7 @@ use OpenApi\Attributes as OA;
 )]
 #[OA\Tag(name: 'Cart', description: 'Quản lý giỏ hàng (CartController)')]
 #[OA\Tag(name: 'Orders', description: 'Vòng đời đơn hàng khách hàng (OrderController)')]
-#[OA\Tag(name: 'Payments', description: 'Thanh toán MoMo / VNPay & Callback/IPN (PaymentController)')]
+#[OA\Tag(name: 'Payments', description: 'Trạng thái thanh toán COD (PaymentController)')]
 #[OA\Tag(name: 'Internal', description: 'API nội bộ cho các microservice khác (after-sales-service...)')]
 final class OrderServiceApiSpec
 {
@@ -151,7 +151,7 @@ final class OrderServiceApiSpec
                     new OA\Property(property: 'ten_nguoi_nhan', type: 'string', example: 'Nguyễn Văn A'),
                     new OA\Property(property: 'so_dien_thoai_nhan', type: 'string', example: '0901234567'),
                     new OA\Property(property: 'dia_chi_giao_hang', type: 'string', example: '123 Nguyễn Huệ, Q.1, TP.HCM'),
-                    new OA\Property(property: 'ma_phuong_thuc', type: 'integer', example: 1, description: '1=COD, 2=Chuyển khoản ngân hàng (VietQR), 3=MoMo, 4=VNPay'),
+                    new OA\Property(property: 'ma_phuong_thuc', type: 'integer', example: 1, description: 'Chỉ hỗ trợ 1 = Thanh toán khi nhận hàng (COD)'),
                     new OA\Property(property: 'ma_doi_tac_van_chuyen', type: 'string', nullable: true, example: 'ghtk', description: 'Mã đối tác vận chuyển đang bật do Admin cấu hình (ghtk, ghn, jnt, viettelpost)'),
                     new OA\Property(property: 'code_giam_gia', type: 'string', nullable: true, example: null),
                     new OA\Property(property: 'ghi_chu', type: 'string', nullable: true, example: 'Giao giờ hành chính'),
@@ -251,163 +251,19 @@ final class OrderServiceApiSpec
     #[OA\Get(
         path: '/api/payments/{orderId}/status',
         tags: ['Payments'],
-        summary: 'Truy vấn trạng thái thanh toán thực tế từ backend cho đơn hàng',
+        summary: 'Truy vấn trạng thái thanh toán của đơn hàng (COD)',
         security: [['bearerAuth' => []]],
         parameters: [
             new OA\Parameter(name: 'orderId', in: 'path', required: true, schema: new OA\Schema(type: 'integer', example: 2001)),
         ],
         responses: [
-            new OA\Response(response: 200, description: 'Trạng thái thanh toán và mã giao dịch cổng'),
+            new OA\Response(response: 200, description: 'Trạng thái thanh toán của đơn hàng'),
             new OA\Response(response: 401, description: 'Chưa đăng nhập'),
             new OA\Response(response: 403, description: 'Không phải chủ đơn'),
             new OA\Response(response: 404, description: 'Không tìm thấy đơn hàng'),
         ]
     )]
     public function getPaymentStatus(): void {}
-
-    #[OA\Post(
-        path: '/api/payments/{orderId}/momo',
-        tags: ['Payments'],
-        summary: 'Khởi tạo đường dẫn thanh toán MoMo cho đơn hàng',
-        security: [['bearerAuth' => []]],
-        parameters: [
-            new OA\Parameter(name: 'orderId', in: 'path', required: true, schema: new OA\Schema(type: 'integer', example: 2003)),
-        ],
-        requestBody: new OA\RequestBody(
-            required: false,
-            content: new OA\JsonContent(
-                properties: [
-                    new OA\Property(property: 'requestType', type: 'string', example: 'captureWallet'),
-                ]
-            )
-        ),
-        responses: [
-            new OA\Response(response: 200, description: 'Trả về payUrl chuyển hướng sang cổng MoMo'),
-            new OA\Response(response: 400, description: 'Cổng MoMo từ chối kết nối'),
-            new OA\Response(response: 401, description: 'Chưa đăng nhập'),
-            new OA\Response(response: 403, description: 'Không phải chủ đơn'),
-            new OA\Response(response: 404, description: 'Không tìm thấy đơn hàng'),
-            new OA\Response(response: 409, description: 'Đơn đã hủy hoặc đã thanh toán thành công'),
-            new OA\Response(response: 422, description: 'Đơn hàng không sử dụng phương thức thanh toán MoMo (ma_phuong_thuc != 3)'),
-            new OA\Response(response: 500, description: 'Chưa cấu hình thông số MoMo trên máy chủ'),
-        ]
-    )]
-    public function paymentMomo(): void {}
-
-    #[OA\Post(
-        path: '/api/payments/momo/ipn',
-        tags: ['Payments'],
-        summary: 'MoMo IPN webhook (Backend xác minh chữ ký HMAC-SHA256, số tiền & chống lặp)',
-        requestBody: new OA\RequestBody(
-            required: true,
-            content: new OA\JsonContent(
-                required: ['partnerCode', 'orderId', 'requestId', 'amount', 'orderInfo', 'orderType', 'transId', 'resultCode', 'message', 'payType', 'responseTime', 'signature'],
-                properties: [
-                    new OA\Property(property: 'partnerCode', type: 'string', example: 'MOMOBKUN20180529'),
-                    new OA\Property(property: 'orderId', type: 'string', example: '2003_1700000000'),
-                    new OA\Property(property: 'requestId', type: 'string', example: '2003_1700000000'),
-                    new OA\Property(property: 'amount', type: 'integer', example: 3890000),
-                    new OA\Property(property: 'orderInfo', type: 'string', example: 'Thanh toan don hang #2003'),
-                    new OA\Property(property: 'orderType', type: 'string', example: 'momo_wallet'),
-                    new OA\Property(property: 'transId', type: 'string', example: 'MOMO_TX_001'),
-                    new OA\Property(property: 'resultCode', type: 'integer', example: 0),
-                    new OA\Property(property: 'message', type: 'string', example: 'Successful.'),
-                    new OA\Property(property: 'payType', type: 'string', example: 'qr'),
-                    new OA\Property(property: 'responseTime', type: 'integer', example: 1700000100),
-                    new OA\Property(property: 'extraData', type: 'string', example: ''),
-                    new OA\Property(property: 'signature', type: 'string', example: 'hmac_sha256_signature'),
-                ]
-            )
-        ),
-        responses: [
-            new OA\Response(response: 200, description: 'Xác minh & xử lý IPN thành công (hoặc ALREADY_CONFIRMED)'),
-            new OA\Response(response: 400, description: 'Thiếu tham số, sai chữ ký hoặc lệch số tiền'),
-            new OA\Response(response: 404, description: 'Không tìm thấy đơn hàng / thanh toán'),
-            new OA\Response(response: 409, description: 'Trùng mã giao dịch hoặc đơn đã hủy'),
-        ]
-    )]
-    public function momoIpn(): void {}
-
-    #[OA\Get(
-        path: '/api/payments/momo/callback',
-        tags: ['Payments'],
-        summary: 'MoMo Return Callback (xác minh giao dịch và chuyển hướng về trang /order)',
-        parameters: [
-            new OA\Parameter(name: 'partnerCode', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'orderId', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'requestId', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'amount', in: 'query', required: true, schema: new OA\Schema(type: 'integer')),
-            new OA\Parameter(name: 'orderInfo', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'orderType', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'transId', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'resultCode', in: 'query', required: true, schema: new OA\Schema(type: 'integer')),
-            new OA\Parameter(name: 'message', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'payType', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'responseTime', in: 'query', required: true, schema: new OA\Schema(type: 'integer')),
-            new OA\Parameter(name: 'signature', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-        ],
-        responses: [
-            new OA\Response(response: 302, description: 'Chuyển hướng về Frontend /order kèm trạng thái thanh toán'),
-        ]
-    )]
-    public function momoCallback(): void {}
-
-    #[OA\Post(
-        path: '/api/payments/{orderId}/vnpay',
-        tags: ['Payments'],
-        summary: 'Khởi tạo đường dẫn thanh toán VNPay cho đơn hàng',
-        security: [['bearerAuth' => []]],
-        parameters: [
-            new OA\Parameter(name: 'orderId', in: 'path', required: true, schema: new OA\Schema(type: 'integer', example: 2003)),
-        ],
-        responses: [
-            new OA\Response(response: 200, description: 'Trả về payUrl chuyển hướng sang cổng VNPay'),
-            new OA\Response(response: 401, description: 'Chưa đăng nhập'),
-            new OA\Response(response: 403, description: 'Không phải chủ đơn'),
-            new OA\Response(response: 404, description: 'Không tìm thấy đơn hàng'),
-            new OA\Response(response: 409, description: 'Đơn đã hủy hoặc đã thanh toán thành công'),
-            new OA\Response(response: 422, description: 'Đơn hàng không sử dụng phương thức thanh toán VNPay (ma_phuong_thuc != 4)'),
-            new OA\Response(response: 500, description: 'Chưa cấu hình thông số VNPay trên máy chủ'),
-        ]
-    )]
-    public function paymentVnpay(): void {}
-
-    #[OA\Get(
-        path: '/api/payments/vnpay/ipn',
-        tags: ['Payments'],
-        summary: 'VNPay IPN webhook (xác minh HMAC-SHA512, số tiền & chống xử lý lặp)',
-        parameters: [
-            new OA\Parameter(name: 'vnp_TmnCode', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'vnp_Amount', in: 'query', required: true, schema: new OA\Schema(type: 'integer')),
-            new OA\Parameter(name: 'vnp_TxnRef', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'vnp_ResponseCode', in: 'query', required: true, schema: new OA\Schema(type: 'string', example: '00')),
-            new OA\Parameter(name: 'vnp_TransactionStatus', in: 'query', required: false, schema: new OA\Schema(type: 'string', example: '00')),
-            new OA\Parameter(name: 'vnp_TransactionNo', in: 'query', required: false, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'vnp_SecureHash', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-        ],
-        responses: [
-            new OA\Response(response: 200, description: 'Trả về mã RspCode chuẩn VNPay (00, 01, 02, 04, 97)'),
-        ]
-    )]
-    public function vnpayIpn(): void {}
-
-    #[OA\Get(
-        path: '/api/payments/vnpay/callback',
-        tags: ['Payments'],
-        summary: 'VNPay Return Callback (xác minh giao dịch và chuyển hướng về trang /order)',
-        parameters: [
-            new OA\Parameter(name: 'vnp_TmnCode', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'vnp_Amount', in: 'query', required: true, schema: new OA\Schema(type: 'integer')),
-            new OA\Parameter(name: 'vnp_TxnRef', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'vnp_ResponseCode', in: 'query', required: true, schema: new OA\Schema(type: 'string', example: '00')),
-            new OA\Parameter(name: 'vnp_TransactionNo', in: 'query', required: false, schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'vnp_SecureHash', in: 'query', required: true, schema: new OA\Schema(type: 'string')),
-        ],
-        responses: [
-            new OA\Response(response: 302, description: 'Chuyển hướng về Frontend /order kèm trạng thái thanh toán'),
-        ]
-    )]
-    public function vnpayCallback(): void {}
 
     // =========================================================================
     // INTERNAL (OrderController)

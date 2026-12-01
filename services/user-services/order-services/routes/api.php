@@ -26,14 +26,7 @@ Route::prefix('orders')->group(function () {
 });
 
 Route::prefix('payments')->group(function () {
-    Route::post('/momo/ipn', [PaymentController::class, 'momoIpn']);
-    Route::get('/momo/callback', [PaymentController::class, 'momoCallback']);
-    Route::get('/vnpay/ipn', [PaymentController::class, 'vnpayIpn']);
-    Route::get('/vnpay/callback', [PaymentController::class, 'vnpayCallback']);
-
     Route::get('/{orderId}/status', [PaymentController::class, 'getPaymentStatus'])->whereNumber('orderId');
-    Route::post('/{orderId}/momo', [PaymentController::class, 'payment_momo'])->whereNumber('orderId');
-    Route::post('/{orderId}/vnpay', [PaymentController::class, 'payment_vnpay'])->whereNumber('orderId');
 });
 
 Route::prefix('internal/orders')->group(function () {

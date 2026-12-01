@@ -140,14 +140,4 @@ export const confirmOrderReceived = async (orderId) => {
   return response.data;
 };
 
-export const createMomoPayment = async (orderId) => {
-  const response = await orderApiClient.post(`/payments/${orderId}/momo`);
-  return response.data;
-};
-
-export const createVnpayPayment = async (orderId) => {
-  const response = await orderApiClient.post(`/payments/${orderId}/vnpay`);
-  return response.data;
-};
-
 export default orderApiClient;

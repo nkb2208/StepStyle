@@ -6,8 +6,6 @@ import {
     getMyOrders,
     cancelOrder,
     confirmOrderReceived,
-    createMomoPayment,
-    createVnpayPayment,
 } from "../services/orderApiService";
 import { FALLBACK_PRODUCT_IMAGE } from "../services/storefrontProductService";
 import { isCustomerLoggedIn, showToast } from "../utils/cartHelper";
@@ -150,34 +148,6 @@ function Order() {
 
     const handleToggleOrder = (orderId) => {
         setOpenOrderId((prev) => (prev === orderId ? null : orderId));
-    };
-
-    const handlePayMomo = async (orderId) => {
-        try {
-            const res = await createMomoPayment(orderId);
-            if (res?.payUrl) {
-                window.location.href = res.payUrl;
-            } else {
-                showToast("Không tạo được link thanh toán MoMo", "error");
-            }
-        } catch (error) {
-            console.error("Lỗi kết nối MoMo:", error);
-            showToast("Lỗi khi kết nối tới cổng thanh toán MoMo", "error");
-        }
-    };
-
-    const handlePayVnpay = async (orderId) => {
-        try {
-            const res = await createVnpayPayment(orderId);
-            if (res?.payUrl) {
-                window.location.href = res.payUrl;
-            } else {
-                showToast("Không tạo được link thanh toán VNPAY", "error");
-            }
-        } catch (error) {
-            console.error("Lỗi kết nối VNPAY:", error);
-            showToast("Lỗi khi kết nối tới cổng thanh toán VNPAY", "error");
-        }
     };
 
     useEffect(() => {
@@ -679,28 +649,6 @@ function Order() {
 
                                                 {order.trang_thai_don_hang === "PENDING" && (
                                                     <div className="w-full flex flex-col gap-2">
-                                                        {order.payment?.ma_phuong_thuc === 3 &&
-                                                            order.payment?.trang_thai_thanh_toan !== "SUCCESS" && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handlePayMomo(order.ma_don_hang)}
-                                                                    className="cursor-pointer w-full font-bold p-3 bg-pink-500 hover:bg-pink-600 text-white text-sm sm:text-base rounded-xl"
-                                                                >
-                                                                    Thanh toán MoMo ngay
-                                                                </button>
-                                                            )}
-
-                                                        {(order.payment?.ma_phuong_thuc === 4 || order.payment?.ma_phuong_thuc === 5) &&
-                                                            order.payment?.trang_thai_thanh_toan !== "SUCCESS" && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handlePayVnpay(order.ma_don_hang)}
-                                                                    className="cursor-pointer w-full font-bold p-3 bg-blue-600 hover:bg-blue-700 text-white text-sm sm:text-base rounded-xl"
-                                                                >
-                                                                    Thanh toán VNPAY ngay
-                                                                </button>
-                                                            )}
-
                                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                                             <button
                                                                 type="button"

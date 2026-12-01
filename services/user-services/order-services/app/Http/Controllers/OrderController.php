@@ -20,6 +20,30 @@ class OrderController extends Controller
     {
     }
 
+    public function getAllOrder(){
+        $order = Order::all();
+
+
+        if(!$order){
+            return response()->json([
+                'message'=>'Danh sách trống hoặc lỗi'
+            ],404);
+        }
+
+
+        return response()->json([
+            'message'=> 'Lay danh sách đơn thành công',
+            'data' => $order
+        ],200);
+    }
+
+
+    public function getOrderById($id){
+        $order = Order::find($id)->get();
+        if(!$order){
+            
+        }
+    }
 
     public function checkout(Request $request)
     {
@@ -73,6 +97,14 @@ class OrderController extends Controller
         $existingOrder = $this->findIdempotentOrder($ownerUserId, $idempotencyKey);
         if ($existingOrder) {
             return $this->respondIdempotentOrder($existingOrder, $requestHash);
+        }
+
+        $codMethodId = (int) config('payment.methods.cod', 1);
+        if ($paymentMethodId !== $codMethodId) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Hệ thống hiện chỉ hỗ trợ thanh toán khi nhận hàng (COD).',
+            ], 422);
         }
 
         $paymentMethod = DB::table('phuongthucthanhtoan')
@@ -416,7 +448,6 @@ class OrderController extends Controller
             ], 500);
         }
 
-        PaymentController::clearCachedPaymentSessions((int) $cancelledOrder->ma_don_hang);
         self::notifyCatalogReleaseInventory($cancelledOrder);
 
         return response()->json([
