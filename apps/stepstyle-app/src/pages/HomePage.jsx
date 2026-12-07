@@ -10,6 +10,7 @@ import {
     getDefaultVariant,
     FALLBACK_PRODUCT_IMAGE,
 } from '../services/storefrontProductService';
+import { getPublicSettings } from '../services/storefrontSettingsService';
 
 const CATEGORY_IMAGES = [
     'https://images.unsplash.com/photo-1549298916-b41d501d3772?w=800&fit=crop&auto=format',
@@ -102,19 +103,24 @@ function HomePage() {
     const navigate = useNavigate();
     const [products, setProducts] = useState([]);
     const [categories, setCategories] = useState([]);
+    const [freeShipThreshold, setFreeShipThreshold] = useState(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         let active = true;
         const loadStorefront = async () => {
             try {
-                const [prodData, catData] = await Promise.all([
+                const [prodData, catData, settingsData] = await Promise.all([
                     getPublicProducts(),
                     getPublicCategories(),
+                    getPublicSettings().catch(() => null),
                 ]);
                 if (!active) return;
                 setProducts(prodData);
                 setCategories(catData);
+                if (settingsData?.free_shipping_threshold !== undefined) {
+                    setFreeShipThreshold(Number(settingsData.free_shipping_threshold));
+                }
             } catch (error) {
                 console.error('Lỗi tải dữ liệu trang chủ:', error);
             } finally {
@@ -151,7 +157,7 @@ function HomePage() {
     };
 
     const featuredProducts = products.slice(0, 10);
-    const bestSellerProducts = products.length > 5 ? products.slice(0, 10) : products;
+    const bestSellerProducts = products.length > 5 ? products.slice(5, 15) : products;
 
     return (
         <div className="relative min-h-screen">
@@ -165,7 +171,7 @@ function HomePage() {
                 {/* New Product / Hero */}
                 <div className='max-w-7xl mx-auto px-4 sm:px-8 lg:px-10'>
                     <div className='w-fit px-3 py-1 rounded-xl flex items-center justify-center bg-orange-100 text-red-500 font-bold text-xs'>
-                        <p>Bộ sưu tập mới 2025</p>
+                        <p>Bộ sưu tập mới {new Date().getFullYear()}</p>
                     </div>
 
                     <div className='flex flex-col lg:flex-row items-center gap-8 mt-4'>
@@ -259,26 +265,24 @@ function HomePage() {
                         </div>
                     </div>
 
-                    {/* Discount */}
+                    {/* VIP Offer */}
                     <div className='max-w-7xl mx-auto px-4 sm:px-8 lg:px-10 py-6 sm:py-10'>
                         <div className='p-6 sm:p-10 bg-orange-400 text-white rounded-2xl'>
-                            <p className='font-bold text-sm sm:text-base'>Ưu đãi đặc biệt</p>
+                            <p className='font-bold text-sm sm:text-base'>Đặc quyền thành viên</p>
 
                             <div className='flex flex-col sm:flex-row sm:items-center justify-between gap-4 mt-3 sm:mt-4'>
                                 <p className='text-2xl sm:text-3xl font-bold leading-snug'>
-                                    Giảm đến 30% cho <br className='hidden sm:inline' />
-                                    Đơn hàng đầu tiên
+                                    Nâng hạng VIP để nhận ưu đãi <br className='hidden sm:inline' />
+                                    giảm đến 15% & miễn phí vận chuyển
                                 </p>
                                 <button
                                     type='button'
-                                    onClick={() => navigate('/products')}
+                                    onClick={() => navigate('/profile')}
                                     className='w-full sm:w-auto bg-white text-orange-400 py-3 px-6 rounded-xl font-bold cursor-pointer hover:bg-orange-50 transition'
                                 >
-                                    Mua ngay
+                                    Xem gói VIP
                                 </button>
                             </div>
-
-                            <p className='mt-4 text-sm sm:text-base'>Sử dụng mã: <span className='px-2 py-1 bg-orange-500 font-bold rounded-xl'>WELCOME30</span></p>
                         </div>
                     </div>
 
@@ -319,7 +323,11 @@ function HomePage() {
                                 </svg>
                                 <div>
                                     <p className='font-bold text-sm sm:text-base'>Miễn phí vận chuyển</p>
-                                    <p className='text-xs text-gray-500'>Cho đơn từ 500.000đ</p>
+                                    <p className='text-xs text-gray-500'>
+                                        {freeShipThreshold && freeShipThreshold > 0
+                                            ? `Cho đơn từ ${formatVnd(freeShipThreshold)}`
+                                            : 'Ưu đãi dành cho thành viên VIP'}
+                                    </p>
                                 </div>
                             </div>
 

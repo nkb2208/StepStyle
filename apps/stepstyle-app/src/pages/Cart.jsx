@@ -528,19 +528,6 @@ function Cart() {
                                 </p>
                             )}
 
-                            <div className="mt-4">
-                                <form className="flex items-center gap-2 w-full" onSubmit={(e) => e.preventDefault()}>
-                                    <input
-                                        className="flex-1 min-w-0 px-3 py-2 text-sm border border-gray-300 rounded-md outline-none focus:border-orange-400"
-                                        type="text"
-                                        placeholder="Mã giảm giá"
-                                    />
-                                    <button className="shrink-0 bg-gray-100 hover:bg-gray-200 font-bold rounded-md px-3 py-2 text-sm whitespace-nowrap cursor-pointer">
-                                        Áp dụng
-                                    </button>
-                                </form>
-                            </div>
-
                             {totalItems > 0 && !hasMissingPrice ? (
                                 <Link
                                     to="/checkout"

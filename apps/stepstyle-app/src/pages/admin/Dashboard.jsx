@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -9,7 +9,7 @@ import {
   Legend,
 } from 'chart.js';
 import { Bar } from 'react-chartjs-2';
-import { formatPrice, USERS } from '../../data';
+import { formatPrice } from '../../utils/format';
 import { getOverviewReport, getMonthlyRevenue } from '../../services/adminReportingService';
 import { getUsers } from '../../services/adminUserService';
 
@@ -19,33 +19,22 @@ export default function Dashboard() {
   const currentYear = new Date().getFullYear();
   const [loading, setLoading] = useState(false);
   const [overview, setOverview] = useState({
-    totalRevenue: 508000000,
-    totalOrders: 232,
-    cancelRate: 6.0,
-    buyers: USERS.filter((u) => u.role === 'buyer').length || 24,
-    staff: USERS.filter((u) => u.role !== 'buyer').length || 5,
+    totalRevenue: 0,
+    totalOrders: 0,
+    cancelRate: 0,
+    buyers: 0,
+    staff: 0,
   });
 
   const [userDistribution, setUserDistribution] = useState([
-    { role: 'ADMIN', label: 'Quản trị viên', color: 'bg-purple-500', count: USERS.filter((u) => u.role === 'admin').length || 1 },
-    { role: 'STAFF', label: 'Nhân viên', color: 'bg-emerald-500', count: USERS.filter((u) => u.role === 'warehouse' || u.role === 'care').length || 4 },
-    { role: 'CUSTOMER', label: 'Khách hàng', color: 'bg-orange-500', count: USERS.filter((u) => u.role === 'buyer').length || 24 },
+    { role: 'ADMIN', label: 'Quản trị viên', color: 'bg-purple-500', count: 0 },
+    { role: 'STAFF', label: 'Nhân viên', color: 'bg-emerald-500', count: 0 },
+    { role: 'CUSTOMER', label: 'Khách hàng', color: 'bg-orange-500', count: 0 },
   ]);
 
-  const [monthlyData, setMonthlyData] = useState([
-    { month_label: 'T1', rev: 35 },
-    { month_label: 'T2', rev: 42 },
-    { month_label: 'T3', rev: 42 },
-    { month_label: 'T4', rev: 67 },
-    { month_label: 'T5', rev: 55 },
-    { month_label: 'T6', rev: 89 },
-    { month_label: 'T7', rev: 72 },
-    { month_label: 'T8', rev: 95 },
-    { month_label: 'T9', rev: 88 },
-    { month_label: 'T10', rev: 76 },
-    { month_label: 'T11', rev: 92 },
-    { month_label: 'T12', rev: 105 },
-  ]);
+  const [monthlyData, setMonthlyData] = useState(
+    Array.from({ length: 12 }, (_, idx) => ({ month_label: `T${idx + 1}`, rev: 0 }))
+  );
 
   // Data Loading
   useEffect(() => {
@@ -156,7 +145,9 @@ export default function Dashboard() {
       <div>
         <h2 className="text-2xl font-bold text-slate-900">Tổng quan hệ thống</h2>
         <p className="text-slate-400 text-sm mt-0.5 font-normal">
-          Thống kê hoạt động StepStyle — cập nhật lúc {new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+          {loading
+            ? 'Đang đồng bộ dữ liệu thống kê...'
+            : `Thống kê hoạt động StepStyle — cập nhật lúc ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`}
         </p>
       </div>
 

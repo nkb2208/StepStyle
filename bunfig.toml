@@ -1,2 +1,2 @@
 [test]
-preload = ["./tests/helpers/env.ts"]
+preload = ["./services/auth-services/tests/helpers/env.ts"]

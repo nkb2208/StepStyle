@@ -58,12 +58,16 @@ export const deleteAddress = async (id) => {
 // ── Gói VIP ─────────────────────────────────────────────────────────────────
 export const listPackages = async () => (await client.get('/vip/packages')).data;
 
-export const purchasePackage = async (goiId) =>
-  (await client.post('/vip/purchase', { goi_id: goiId })).data;
+export const purchasePackage = async (goiId, phuongThucThanhToan = 'MOMO') =>
+  (
+    await client.post('/vip/purchase', {
+      goi_id: goiId,
+      phuong_thuc_thanh_toan: phuongThucThanhToan,
+    })
+  ).data;
 
-// Thanh toán giả lập (chỉ dùng demo, service phải bật VIP_MOCK_PAYMENT=true)
-export const mockPay = async (maGiaoDich) =>
-  (await client.post(`/vip/transactions/${maGiaoDich}/mock-pay`)).data;
+export const createVipMomoPayment = async (maGiaoDich) =>
+  (await client.post(`/vip/transactions/${maGiaoDich}/momo`)).data;
 
 export const listTransactions = async () =>
   (await client.get('/vip/transactions')).data;

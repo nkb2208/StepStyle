@@ -16,9 +16,13 @@ _TMP.mkdir(parents=True, exist_ok=True)
 
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{(_TMP / 'test.db').as_posix()}"
 os.environ["JWKS_URL"] = "http://127.0.0.1:9/.well-known/jwks.json"
-os.environ["JWKS_FAIL_FAST"] = "false"
-os.environ["ENVIRONMENT"] = "test"
 os.environ["AVATAR_DIR"] = (_TMP / "avatars").as_posix()
+os.environ["FRONTEND_URL"] = "http://localhost:5173"
+os.environ["LOYALTY_SERVICE_URL"] = "http://localhost:8002"
+os.environ["MOMO_ENDPOINT"] = "https://test-payment.momo.vn/v2/gateway/api/create"
+os.environ["MOMO_PARTNER_CODE"] = "MOMOBKUN20180529"
+os.environ["MOMO_ACCESS_KEY"] = "klm05TvNBzhg7h7j"
+os.environ["MOMO_SECRET_KEY"] = "at67qH6mk8w5Y1nAyMoYKMWACiEi2bsa"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

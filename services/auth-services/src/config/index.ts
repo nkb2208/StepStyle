@@ -31,11 +31,8 @@ export const config = {
   jwtPublicKeyPath: resolve(process.env.JWT_PUBLIC_KEY_PATH ?? "./config/public.key"),
   jwtPrivateKeyPem: process.env.JWT_PRIVATE_KEY?.replace(/\\n/g, "\n"),
   jwtPublicKeyPem: process.env.JWT_PUBLIC_KEY?.replace(/\\n/g, "\n"),
-  accessTokenExpiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN ?? "15m",
-  refreshTokenExpiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN ?? "7d",
   accessTokenTtlSeconds: parseDuration(process.env.ACCESS_TOKEN_EXPIRES_IN ?? "15m", 900),
   refreshTokenTtlSeconds: parseDuration(process.env.REFRESH_TOKEN_EXPIRES_IN ?? "7d", 604800),
-  jwksUrl: process.env.JWKS_URL ?? "http://localhost:4000/.well-known/jwks.json",
 
   corsOrigins: (process.env.CORS_ORIGINS ?? "http://localhost:3000,http://localhost:5173,http://localhost:4000")
     .split(",")

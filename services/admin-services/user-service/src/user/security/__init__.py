@@ -3,7 +3,6 @@
 Xác thực access token RS256 từ auth-service qua JWKS endpoint.
 Cung cấp các FastAPI dependencies:
 - ``require_admin``   – chỉ cho phép quản trị viên (role == ADMIN)
-- ``require_customer``– chỉ cho phép khách hàng thành viên (role == CUSTOMER hoặc ADMIN)
 - ``get_current_user``– lấy thông tin principal từ token (bất kỳ vai trò)
 """
 
@@ -52,10 +51,6 @@ class CurrentUser:
     def is_admin(self) -> bool:
         return self.role == "ADMIN"
 
-    @property
-    def is_customer(self) -> bool:
-        return self.role in {"CUSTOMER", "ADMIN"}
-
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(_bearer),
@@ -96,19 +91,6 @@ async def require_admin(user: CurrentUser = Depends(get_current_user)) -> Curren
             detail={
                 "code": "FORBIDDEN",
                 "message": "Chỉ quản trị viên mới có quyền thực hiện thao tác này",
-            },
-        )
-    return user
-
-
-async def require_customer(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-    """Cho phép khách hàng thành viên đã đăng nhập (CUSTOMER hoặc ADMIN)."""
-    if not user.is_customer:
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "FORBIDDEN",
-                "message": "Cần đăng nhập để thực hiện thao tác này",
             },
         )
     return user

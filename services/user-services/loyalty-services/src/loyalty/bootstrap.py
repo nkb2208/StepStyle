@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from loyalty.db import session_scope
@@ -29,6 +29,32 @@ async def create_tables(engine: AsyncEngine) -> None:
         await conn.run_sync(
             lambda sync_conn: [t.create(sync_conn, checkfirst=True) for t in OWNED_TABLES]
         )
+
+
+def _migrate_sync(sync_conn) -> None:
+    inspector = inspect(sync_conn)
+    if not inspector.has_table("giao_dich_vip"):
+        return
+    cols = {col["name"] for col in inspector.get_columns("giao_dich_vip")}
+    if "phuong_thuc_thanh_toan" not in cols:
+        sync_conn.execute(
+            text(
+                "ALTER TABLE giao_dich_vip "
+                "ADD COLUMN phuong_thuc_thanh_toan VARCHAR(30) NOT NULL DEFAULT 'MOMO'"
+            )
+        )
+    if "ma_giao_dich_cong" not in cols:
+        sync_conn.execute(
+            text(
+                "ALTER TABLE giao_dich_vip "
+                "ADD COLUMN ma_giao_dich_cong VARCHAR(100) NULL"
+            )
+        )
+
+
+async def migrate_schema(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.run_sync(_migrate_sync)
 
 
 async def seed_defaults() -> None:
@@ -58,4 +84,5 @@ async def seed_defaults() -> None:
 
 async def init_loyalty_schema(engine: AsyncEngine) -> None:
     await create_tables(engine)
+    await migrate_schema(engine)
     await seed_defaults()

@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { clearAfterSalesContext } from '../services/afterSalesService';
+import { getPublicSettings } from '../services/storefrontSettingsService';
 
 const readAuthState = () => {
     const token = localStorage.getItem('token');
@@ -25,6 +26,21 @@ function NavBar(){
     const [isOpen, setIsOpen] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [authState, setAuthState] = useState(readAuthState);
+    const [freeShipThreshold, setFreeShipThreshold] = useState(null);
+
+    useEffect(() => {
+        let active = true;
+        getPublicSettings()
+            .then((settings) => {
+                if (active && settings?.free_shipping_threshold !== undefined) {
+                    setFreeShipThreshold(Number(settings.free_shipping_threshold));
+                }
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, []);
 
     useEffect(() => {
         setAuthState(readAuthState());
@@ -81,7 +97,11 @@ function NavBar(){
                         <circle cx="5.5" cy="18.5" r="2.5"></circle>
                         <circle cx="18.5" cy="18.5" r="2.5"></circle>
                     </svg>
-                    <span>Miễn phí vận chuyển cho đơn hàng trên 2.000.000đ | Đổi trả trong 30 ngày</span>
+                    <span>
+                        {freeShipThreshold && freeShipThreshold > 0
+                            ? `Miễn phí vận chuyển cho đơn hàng từ ${freeShipThreshold.toLocaleString('vi-VN')}đ | Đổi trả trong 30 ngày`
+                            : 'Giao hàng toàn quốc | Đổi trả trong 30 ngày'}
+                    </span>
                 </p>
             </div>
 
@@ -179,23 +199,6 @@ function NavBar(){
                     )}
 
                     {/* Mobile Hamburger Button */}
-                    <button
-                        type="button"
-                        onClick={() => setMobileMenuOpen((prev) => !prev)}
-                        aria-label="Mở menu điều hướng"
-                        aria-expanded={mobileMenuOpen}
-                        className="md:hidden p-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-100 cursor-pointer"
-                    >
-                        {mobileMenuOpen ? (
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                        ) : (
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                            </svg>
-                        )}
-                    </button>
                     <button
                         type="button"
                         onClick={() => setMobileMenuOpen((prev) => !prev)}

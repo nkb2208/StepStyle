@@ -94,19 +94,3 @@ export const authenticate = async (
     sendError(res, 401, "INVALID_TOKEN", "The provided JWT access token is invalid or expired.");
   }
 };
-
-/** Attaches the principal when a valid token is present, but never rejects the request. */
-export const optionalAuth = async (
-  req: AuthenticatedRequest,
-  _res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    const principal = await buildPrincipal(req);
-    req.principal = principal;
-    if (principal.type === "user") req.user = principal;
-  } catch {
-    // Token absent or invalid — continue unauthenticated.
-  }
-  next();
-};

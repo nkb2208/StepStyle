@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from typing import Any, ClassVar
 
 from sqlalchemy.ext.asyncio import (
@@ -57,18 +56,6 @@ async def get_session() -> AsyncIterator[AsyncSession]:
             raise
         else:
             await session.commit()
-
-
-@asynccontextmanager
-async def session_scope() -> AsyncIterator[AsyncSession]:
-    """Programmatic variant of :func:`get_session` (scripts, tasks, tests)."""
-    async with session_factory() as session:
-        try:
-            yield session
-            await session.commit()
-        except BaseException:
-            await session.rollback()
-            raise
 
 
 async def dispose_engine() -> None:

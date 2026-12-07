@@ -48,14 +48,6 @@ def not_found(resource: str, *, code: str = "NOT_FOUND") -> ApiError:
     return ApiError(404, code, f"{resource} not found")
 
 
-def bad_request(code: str, message: str) -> ApiError:
-    return ApiError(400, code, message)
-
-
-def conflict(code: str, message: str) -> ApiError:
-    return ApiError(409, code, message)
-
-
 async def api_error_handler(_request, exc: ApiError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content=failure(exc.code, exc.message))
 

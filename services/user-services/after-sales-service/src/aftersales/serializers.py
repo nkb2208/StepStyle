@@ -149,7 +149,6 @@ class YeuCauHauMaiUpdateSerializer(serializers.ModelSerializer):
                     {"ma_bien_the_moi": "Trường ma_bien_the_moi chỉ được sử dụng cho yêu cầu loại EXCHANGE."}
                 )
             attrs["ma_bien_the_moi"] = None
-            ma_bien_the_moi = None
 
         if loai == "EXCHANGE" and ma_bien_the is not None and ma_bien_the_moi is not None:
             if ma_bien_the == ma_bien_the_moi:

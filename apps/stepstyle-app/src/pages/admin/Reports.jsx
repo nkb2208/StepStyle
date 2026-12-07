@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -8,17 +8,14 @@ import {
   Tooltip,
   Legend,
   ArcElement,
-  PointElement,
-  LineElement,
 } from 'chart.js';
 import { Bar, Doughnut } from 'react-chartjs-2';
-import { formatPrice } from '../../data';
+import { formatPrice } from '../../utils/format';
 import {
   getOverviewReport,
   getMonthlyRevenue,
   getOrderStatusStats,
   getTopSellingProducts,
-  getPaymentMethodStats,
   apiErrorMessage,
 } from '../../services/adminReportingService';
 
@@ -29,61 +26,41 @@ ChartJS.register(
   Title,
   Tooltip,
   Legend,
-  ArcElement,
-  PointElement,
-  LineElement
+  ArcElement
 );
 
-// Fallback Mock Data
 const DEFAULT_YEAR = new Date().getFullYear();
+const YEAR_OPTIONS = Array.from({ length: 4 }, (_, i) => DEFAULT_YEAR - i);
 
-const FALLBACK_OVERVIEW = {
+const EMPTY_OVERVIEW = {
   year: DEFAULT_YEAR,
-  total_revenue: 508000000,
-  total_orders: 232,
-  average_order_value: 2189655,
-  successful_orders: 218,
-  cancelled_orders: 14,
-  cancel_rate: 6.0,
-  top_month: 'Tháng 8',
-  top_month_revenue: 95000000,
+  total_revenue: 0,
+  total_orders: 0,
+  average_order_value: 0,
+  successful_orders: 0,
+  cancelled_orders: 0,
+  cancel_rate: 0,
+  top_month: '-',
+  top_month_revenue: 0,
 };
 
-const FALLBACK_MONTHLY = [
-  { month: 1, month_label: 'Tháng 1', revenue: 35000000, total_orders: 15, successful_orders: 14, cancelled_orders: 1, average_value: 2333333, cancel_rate: 6.7 },
-  { month: 2, month_label: 'Tháng 2', revenue: 42000000, total_orders: 18, successful_orders: 17, cancelled_orders: 1, average_value: 2333333, cancel_rate: 5.6 },
-  { month: 3, month_label: 'Tháng 3', revenue: 42000000, total_orders: 18, successful_orders: 17, cancelled_orders: 1, average_value: 2333333, cancel_rate: 5.6 },
-  { month: 4, month_label: 'Tháng 4', revenue: 67000000, total_orders: 28, successful_orders: 26, cancelled_orders: 2, average_value: 2392857, cancel_rate: 7.1 },
-  { month: 5, month_label: 'Tháng 5', revenue: 55000000, total_orders: 23, successful_orders: 22, cancelled_orders: 1, average_value: 2391304, cancel_rate: 4.3 },
-  { month: 6, month_label: 'Tháng 6', revenue: 89000000, total_orders: 41, successful_orders: 38, cancelled_orders: 3, average_value: 2170732, cancel_rate: 7.3 },
-  { month: 7, month_label: 'Tháng 7', revenue: 72000000, total_orders: 33, successful_orders: 31, cancelled_orders: 2, average_value: 2181818, cancel_rate: 6.1 },
-  { month: 8, month_label: 'Tháng 8', revenue: 95000000, total_orders: 47, successful_orders: 45, cancelled_orders: 2, average_value: 2021277, cancel_rate: 4.3 },
-  { month: 9, month_label: 'Tháng 9', revenue: 88000000, total_orders: 42, successful_orders: 41, cancelled_orders: 1, average_value: 2095238, cancel_rate: 2.4 },
-  { month: 10, month_label: 'Tháng 10', revenue: 76000000, total_orders: 36, successful_orders: 34, cancelled_orders: 2, average_value: 2111111, cancel_rate: 5.5 },
-  { month: 11, month_label: 'Tháng 11', revenue: 92000000, total_orders: 44, successful_orders: 42, cancelled_orders: 2, average_value: 2090909, cancel_rate: 4.5 },
-  { month: 12, month_label: 'Tháng 12', revenue: 105000000, total_orders: 50, successful_orders: 48, cancelled_orders: 2, average_value: 2100000, cancel_rate: 4.0 },
-];
-
-const FALLBACK_TOP_PRODUCTS = [
-  { product_name: 'Nike Air Max 270 React', total_sold: 142, total_revenue: 410380000, image_url: '' },
-  { product_name: 'Adidas Ultra Boost 22', total_sold: 118, total_revenue: 411820000, image_url: '' },
-  { product_name: 'Puma Velocity Nitro 2', total_sold: 95, total_revenue: 237500000, image_url: '' },
-  { product_name: 'New Balance 574 Core', total_sold: 84, total_revenue: 168000000, image_url: '' },
-  { product_name: 'Converse Chuck Taylor 70s', total_sold: 76, total_revenue: 114000000, image_url: '' },
-];
-
-const FALLBACK_ORDER_STATUS = [
-  { status: 'DELIVERED', label: 'Đã giao thành công', count: 218, percentage: 93.9 },
-  { status: 'PROCESSING', label: 'Đang xử lý', count: 12, percentage: 5.2 },
-  { status: 'CANCELLED', label: 'Đã bị hủy', count: 14, percentage: 6.0 },
-];
+const EMPTY_MONTHLY = Array.from({ length: 12 }, (_, idx) => ({
+  month: idx + 1,
+  month_label: `Tháng ${idx + 1}`,
+  revenue: 0,
+  total_orders: 0,
+  successful_orders: 0,
+  cancelled_orders: 0,
+  average_value: 0,
+  cancel_rate: 0,
+}));
 
 export default function Reports() {
   const [selectedYear, setSelectedYear] = useState(DEFAULT_YEAR);
-  const [overview, setOverview] = useState(FALLBACK_OVERVIEW);
-  const [monthlyData, setMonthlyData] = useState(FALLBACK_MONTHLY);
-  const [topProducts, setTopProducts] = useState(FALLBACK_TOP_PRODUCTS);
-  const [orderStatus, setOrderStatus] = useState(FALLBACK_ORDER_STATUS);
+  const [overview, setOverview] = useState(EMPTY_OVERVIEW);
+  const [monthlyData, setMonthlyData] = useState(EMPTY_MONTHLY);
+  const [topProducts, setTopProducts] = useState([]);
+  const [orderStatus, setOrderStatus] = useState([]);
   const [loading, setLoading] = useState(false);
   const [isLive, setIsLive] = useState(false);
   const [errorNotice, setErrorNotice] = useState('');
@@ -106,7 +83,7 @@ export default function Reports() {
       if (stRes?.items?.length) setOrderStatus(stRes.items);
       setIsLive(true);
     } catch (err) {
-      setErrorNotice(apiErrorMessage(err, 'Đang sử dụng dữ liệu thống kê mẫu (chưa kết nối được reporting-service).'));
+      setErrorNotice(apiErrorMessage(err, 'Không thể kết nối Reporting Service.'));
       setIsLive(false);
     } finally {
       setLoading(false);
@@ -224,7 +201,7 @@ export default function Reports() {
           <div className="flex items-center gap-2 mt-1">
             <span className={`w-2.5 h-2.5 rounded-full ${isLive ? 'bg-emerald-500' : 'bg-amber-400'}`}></span>
             <span className="text-xs font-medium text-slate-500">
-              {isLive ? 'Kết nối trực tiếp Reporting Service (Cổng 4006)' : 'Chế độ xem trước dữ liệu mẫu'}
+              {isLive ? 'Đã kết nối Reporting Service' : 'Chưa kết nối Reporting Service'}
             </span>
           </div>
         </div>
@@ -235,7 +212,7 @@ export default function Reports() {
             onChange={(e) => setSelectedYear(Number(e.target.value))}
             className="border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium outline-none focus:border-indigo-600 bg-white"
           >
-            {[2026, 2025, 2024, 2023].map((yr) => (
+            {YEAR_OPTIONS.map((yr) => (
               <option key={yr} value={yr}>Năm {yr}</option>
             ))}
           </select>

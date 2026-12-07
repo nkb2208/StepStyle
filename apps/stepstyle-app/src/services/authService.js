@@ -38,13 +38,8 @@ export const login = async (email, password) => {
 
 export const logout = async () => {
   const refreshToken = localStorage.getItem('refreshToken');
-  try {
-    const response = await authApiClient.post('/logout', { refreshToken });
-    return response.data;
-  } catch (error) {
-    // Return or throw based on caller needs
-    throw error;
-  }
+  const response = await authApiClient.post('/logout', { refreshToken });
+  return response.data;
 };
 
 export const register = async (userData) => {
@@ -58,11 +53,6 @@ export const refreshToken = async () => {
     throw new Error('No refresh token available');
   }
   const response = await authApiClient.post('/refresh', { refreshToken: currentRefreshToken });
-  return response.data;
-};
-
-export const getProfile = async () => {
-  const response = await authApiClient.get('/me');
   return response.data;
 };
 
@@ -81,5 +71,3 @@ export const apiErrorMessage = (err) => {
   }
   return 'Đã có lỗi xảy ra. Vui lòng thử lại sau.';
 };
-
-export default authApiClient;

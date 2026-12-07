@@ -99,6 +99,8 @@ class GiaoDichVip(Base):
     auth_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     goi_id: Mapped[int] = mapped_column(ForeignKey("goi_vip.id"), nullable=False)
     so_tien: Mapped[int] = mapped_column(Integer, nullable=False)
+    phuong_thuc_thanh_toan: Mapped[str] = mapped_column(String(30), nullable=False, default="MOMO")
+    ma_giao_dich_cong: Mapped[str | None] = mapped_column(String(100), nullable=True)
     trang_thai: Mapped[str] = mapped_column(
         String(20), nullable=False, default=TrangThaiGiaoDich.PENDING.value
     )

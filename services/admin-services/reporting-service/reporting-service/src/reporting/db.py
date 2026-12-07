@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from typing import Any, ClassVar
+from typing import Any
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -10,15 +9,9 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.pool import NullPool
 
 from reporting.config import get_settings
-
-
-class Base(DeclarativeBase):
-    __mapper_args__: ClassVar[dict[str, object]] = {"eager_defaults": True}
-
 
 _settings = get_settings()
 
@@ -45,16 +38,6 @@ session_factory = async_sessionmaker(engine, expire_on_commit=False, class_=Asyn
 
 # Dependency: Database session
 async def get_session() -> AsyncIterator[AsyncSession]:
-    async with session_factory() as session:
-        try:
-            yield session
-        except BaseException:
-            await session.rollback()
-            raise
-
-
-@asynccontextmanager
-async def session_scope() -> AsyncIterator[AsyncSession]:
     async with session_factory() as session:
         try:
             yield session

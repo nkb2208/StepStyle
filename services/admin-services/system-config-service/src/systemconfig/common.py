@@ -1,9 +1,8 @@
-"""Small helpers shared by the routers: money and the response envelope."""
+"""Small helpers shared by the routers."""
 
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any
 
 from systemconfig.errors import failure
 
@@ -15,9 +14,4 @@ def money(value: Decimal | int | float | None) -> int | None:
     return int(value)
 
 
-def envelope(data: Any) -> dict[str, Any]:
-    """Success envelope, identical in shape to the auth service."""
-    return {"success": True, "data": data}
-
-
-__all__ = ["envelope", "failure", "money"]
+__all__ = ["failure", "money"]

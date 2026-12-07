@@ -1,20 +1,10 @@
-"""StepStyle User Service (FastAPI).
+"""StepStyle Loyalty Service (Service 2).
 
-Admin microservice that manages users of the StepStyle platform.
-Maps the ``nguoidung`` table of ``stepstyle_db``.
-
-Authentication is stateless: RS256 access tokens issued by the StepStyle auth
-service are verified locally against its JWKS endpoint (no per-request call).
+Quản lý hồ sơ cá nhân, sổ địa chỉ giao hàng, hạng thành viên và gói VIP.
 """
 
 from __future__ import annotations
 
 __version__ = "1.0.0"
 
-__all__ = ["__version__", "main"]
-
-
-def main() -> None:
-    from loyalty.main import main as run
-
-    run()
+__all__ = ["__version__"]

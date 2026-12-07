@@ -36,20 +36,8 @@ class ApiError(Exception):
         self.message = message
 
 
-def unauthorized(code: str, message: str) -> ApiError:
-    return ApiError(401, code, message)
-
-
-def forbidden(message: str = "Insufficient permissions for this resource") -> ApiError:
-    return ApiError(403, "FORBIDDEN", message)
-
-
 def not_found(resource: str, *, code: str = "NOT_FOUND") -> ApiError:
     return ApiError(404, code, f"{resource} not found")
-
-
-def bad_request(code: str, message: str) -> ApiError:
-    return ApiError(400, code, message)
 
 
 def conflict(code: str, message: str) -> ApiError:

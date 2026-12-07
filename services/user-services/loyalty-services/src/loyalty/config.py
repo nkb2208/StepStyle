@@ -16,13 +16,24 @@ class Settings(BaseSettings):
 
     # ── Core ────────────────────────────────────────────────────────────────
     app_name: str = "StepStyle Loyalty Service"
-    environment: str = "development"
-    host: str = "0.0.0.0"
     port: int = 8002
-    vip_mock_payment: bool = True
     avatar_dir: str = "uploads/avatars"
     avatar_max_bytes: int = 2 * 1024 * 1024  # 2MB
     log_level: str = "info"
+
+    # ── Business limits ─────────────────────────────────────────────────────
+    max_addresses: int = 10
+    points_per_vnd: int = 1000
+
+    # ── URLs & MoMo TestPay ─────────────────────────────────────────────────
+    frontend_url: str = "http://localhost:5173"
+    loyalty_service_url: str = "http://localhost:8002"
+    momo_endpoint: str = "https://test-payment.momo.vn/v2/gateway/api/create"
+    momo_partner_code: str = ""
+    momo_access_key: str = ""
+    momo_secret_key: str = ""
+    momo_verify_ssl: bool = True
+    momo_timeout_seconds: float = 10.0
 
     # ── Database ────────────────────────────────────────────────────────────
     database_url: str = "mysql+aiomysql://root:root@localhost:3306/stepstyle_db"
@@ -36,9 +47,9 @@ class Settings(BaseSettings):
     jwt_issuer: str = "auth.yourdomain.com"
     jwt_audience: str = "api.yourdomain.com"
     jwks_timeout_seconds: float = 5.0
+    iam_timeout_seconds: float = 3.0
     jwks_refresh_seconds: int = 60
     clock_tolerance_seconds: int = 5
-    jwks_fail_fast: bool = False
 
     # ── HTTP ────────────────────────────────────────────────────────────────
     cors_origins: str = "http://localhost:3000,http://localhost:5173,http://localhost:4000"

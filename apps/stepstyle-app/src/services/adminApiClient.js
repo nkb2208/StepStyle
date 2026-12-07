@@ -77,11 +77,6 @@ const createClient = (baseURL) => {
   return client;
 };
 
-// Admin Product CRUD service on port 4008.
-const adminApiClient = createClient(
-  import.meta.env.VITE_ADMIN_API_URL || 'http://localhost:4008'
-);
-
 // System Configuration Service on /api/v1/settings (store, payment methods,
 // shipping partners). Same envelope + auth behaviour as the admin client.
 export const settingsApiClient = createClient(
@@ -112,6 +107,4 @@ export const orderApiClient = createClient(
 export const authUsersApiClient = createClient(
   import.meta.env.VITE_AUTH_USERS_API_URL || 'http://localhost:4000/api/users'
 );
-
-export default adminApiClient;
 

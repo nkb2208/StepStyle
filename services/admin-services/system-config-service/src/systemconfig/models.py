@@ -63,7 +63,6 @@ class ShippingPartnerCode(enum.StrEnum):
 # MySQL columns are UNSIGNED; the variant keeps the models portable so the test
 # suite can run on SQLite without the MySQL dialect.
 UNSIGNED_INT = Integer().with_variant(mysql.INTEGER(unsigned=True), "mysql")
-UNSIGNED_BIGINT = BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql")
 
 # ── Store settings defaults (mirrored by the DDL defaults of the tables) ─────
 

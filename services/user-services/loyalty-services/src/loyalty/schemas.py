@@ -91,6 +91,18 @@ class VipPackageOut(BaseModel):
 
 class PurchaseIn(BaseModel):
     goi_id: int
+    phuong_thuc_thanh_toan: str = "MOMO"
+
+
+class MomoPaymentIn(BaseModel):
+    requestType: str = "captureWallet"
+
+
+class MomoPaymentOut(BaseModel):
+    ma_giao_dich: str
+    payUrl: str
+    orderId: str
+    requestId: str
 
 
 class TransactionOut(BaseModel):
@@ -99,6 +111,8 @@ class TransactionOut(BaseModel):
     ma_giao_dich: str
     goi_id: int
     so_tien: int
+    phuong_thuc_thanh_toan: str
+    ma_giao_dich_cong: str | None = None
     trang_thai: str
     ngay_tao: datetime
     ngay_thanh_toan: datetime | None = None

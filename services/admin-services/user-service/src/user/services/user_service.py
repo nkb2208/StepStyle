@@ -8,12 +8,11 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from user.config import get_settings
-from user.errors import bad_request, conflict, not_found
-from user.models import NguoiDung, VaiTro
+from user.errors import conflict, not_found
+from user.models import VaiTro
 from user.repositories.user_repository import UserRepository
 from user.schemas import UserCreate, UserListOut, UserOut, UserUpdate
 
-_VALID_ROLES = {v.value for v in VaiTro}
 _logger = logging.getLogger(__name__)
 
 

@@ -154,18 +154,5 @@ export function authorizePermission(...permissions: string[]): RequestHandler {
   };
 }
 
-/** Require ALL of the given permissions. */
-export function requireAllPermissions(...permissions: string[]): RequestHandler {
-  return (req: Request, res: Response, next: NextFunction): void => {
-    const principal = getPrincipal(req, res);
-    if (!principal) return;
-    if (!permissions.every((permission) => hasPermission(principal.permissions, permission))) {
-      sendError(res, 403, "FORBIDDEN", "Missing required permissions for this resource");
-      return;
-    }
-    next();
-  };
-}
-
 export { hasPermission, hasAnyPermission };
 export type { AuthenticatedPrincipal, AuthenticatedUser, Role };

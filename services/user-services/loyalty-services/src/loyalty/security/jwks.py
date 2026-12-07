@@ -51,10 +51,6 @@ class JwksVerifier:
         self._last_fetch = 0.0
         self._lock = asyncio.Lock()
 
-    async def init(self) -> None:
-        """Pre-fetch the JWKS at startup so misconfiguration fails fast."""
-        await self._fetch(force=True)
-
     async def _fetch(self, force: bool = False) -> None:
         now = time.monotonic()
         if not force and (now - self._last_fetch) < self.refresh_seconds:

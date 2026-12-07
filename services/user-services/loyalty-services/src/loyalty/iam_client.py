@@ -17,9 +17,10 @@ async def fetch_me(token: str) -> dict | None:
     Trả về dict {id, email, name, role, ...} hoặc None nếu IAM lỗi.
     Cố ý không raise: IAM chậm hoặc tắt thì API của mình vẫn chạy được.
     """
-    url = f"{get_settings().auth_service_url.rstrip('/')}/api/auth/me"
+    settings = get_settings()
+    url = f"{settings.auth_service_url.rstrip('/')}/api/auth/me"
     try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
+        async with httpx.AsyncClient(timeout=settings.iam_timeout_seconds) as client:
             resp = await client.get(url, headers={"Authorization": f"Bearer {token}"})
     except httpx.RequestError as exc:
         logger.warning("Không gọi được IAM /me: %s", exc)

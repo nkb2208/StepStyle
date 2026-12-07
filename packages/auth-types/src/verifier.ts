@@ -140,9 +140,3 @@ export class JwksVerifier {
 export function jwkToPem(jwk: JsonWebKey & { kid?: string; use?: string; alg?: string }): string {
   return createPublicKey({ key: jwk as JsonWebKey, format: "jwk" }).export({ type: "spki", format: "pem" }).toString();
 }
-
-export async function createVerifier(options: VerifierOptions): Promise<JwksVerifier> {
-  const verifier = new JwksVerifier(options);
-  await verifier.init();
-  return verifier;
-}

@@ -141,13 +141,6 @@ function CustomerInfo({
                     {errors.dia_chi_giao_hang && <p className="text-red-500 text-xs mt-1">{errors.dia_chi_giao_hang}</p>}
                 </div>
 
-                <div className="mt-4">
-                    <label className="text-xs" htmlFor="">Thành phố</label> <br />
-                    <select className="mt-1 border border-gray-300 focus:border-orange-400 rounded-xl w-full p-2.5 text-sm outline-none bg-white" name="" id="">
-                        <option value="">TP. Hồ Chí Minh</option>
-                    </select>
-                </div>
-
                 <div className="mt-5 pt-4 border-t border-gray-100">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="font-bold">Đơn vị vận chuyển</p>

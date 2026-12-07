@@ -36,12 +36,6 @@ export const getTopSellingProducts = async (limit = 5, year) => {
   return response.data;
 };
 
-// Payment Method Stats
-export const getPaymentMethodStats = async () => {
-  const response = await reportingApiClient.get('/payment-methods');
-  return response.data;
-};
-
 // Error Helper
 export const apiErrorMessage = (error, fallback = 'Không thể tải dữ liệu báo cáo.') => {
   const body = error?.response?.data;

@@ -6,7 +6,7 @@ from datetime import date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from order.errors import bad_request, conflict, not_found
+from order.errors import bad_request, not_found
 from order.models import (
     ChiTietDonHang,
     DonHang,

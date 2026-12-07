@@ -177,14 +177,7 @@ export default function AdminLogin() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-1 text-xs">
-              <label className="flex items-center gap-2 text-slate-600 cursor-pointer select-none font-normal">
-                <input
-                  type="checkbox"
-                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                />
-                <span>Ghi nhớ phiên đăng nhập</span>
-              </label>
+            <div className="flex items-center justify-end pt-1 text-xs">
               <span className="text-slate-500 flex items-center gap-1 font-normal">
                 <svg className="w-3.5 h-3.5 text-emerald-600" fill="currentColor" viewBox="0 0 20 20">
                   <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd" />
