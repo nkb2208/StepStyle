@@ -11,4 +11,6 @@ import java.util.Optional;
 public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpecificationExecutor<Product> {
     Optional<Product> findBySlug(String slug);
     boolean existsBySlug(String slug);
+    boolean existsByCategoryId(Long categoryId);
+    boolean existsByBrandId(Long brandId);
 }

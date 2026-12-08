@@ -44,7 +44,7 @@ const createClient = (baseURL) => {
       error.response?.data?.detail?.code === 'UNKNOWN_KEY';
     if (isAuthExpiredOrRotated && originalConfig && !originalConfig._retry) {
       originalConfig._retry = true;
-      const storedRefresh = localStorage.getItem('refreshToken');
+      const storedRefresh = localStorage.getItem('admin_refreshToken');
       if (!storedRefresh) {
         clearSessionAndRedirect();
         return Promise.reject(error);
@@ -52,15 +52,15 @@ const createClient = (baseURL) => {
 
       try {
         if (!refreshPromise) {
-          refreshPromise = requestRefreshToken().finally(() => {
+          refreshPromise = requestRefreshToken(storedRefresh).finally(() => {
             refreshPromise = null;
           });
         }
         const refreshed = await refreshPromise;
         if (refreshed?.accessToken) {
-          localStorage.setItem('token', refreshed.accessToken);
+          localStorage.setItem('admin_token', refreshed.accessToken);
           if (refreshed.refreshToken) {
-            localStorage.setItem('refreshToken', refreshed.refreshToken);
+            localStorage.setItem('admin_refreshToken', refreshed.refreshToken);
           }
           originalConfig.headers = originalConfig.headers || {};
           originalConfig.headers.Authorization = `Bearer ${refreshed.accessToken}`;
@@ -93,9 +93,11 @@ export const reportingApiClient = createClient(
   import.meta.env.VITE_REPORTING_API_URL || 'http://localhost:4006/api/v1/reports'
 );
 
-// Product Management Service on port 4008
+// Catalog & Product Management Service on port 8083
 export const productApiClient = createClient(
-  import.meta.env.VITE_PRODUCT_API_URL || 'http://localhost:4008'
+  import.meta.env.VITE_CATALOG_API_URL ||
+    import.meta.env.VITE_PRODUCT_API_URL ||
+    'http://localhost:8083'
 );
 
 // Order Management Service (FastAPI - Admin) on /api/v1

@@ -4,6 +4,8 @@ import com.stepstyle.catalog.dto.request.CreateProductRequest;
 import com.stepstyle.catalog.dto.request.CreateVariantRequest;
 import com.stepstyle.catalog.dto.request.UpdateMetricsRequest;
 import com.stepstyle.catalog.dto.request.UpdateProductRequest;
+import com.stepstyle.catalog.dto.request.UpdateVariantRequest;
+import com.stepstyle.catalog.dto.response.PageResponse;
 import com.stepstyle.catalog.dto.response.ProductMetricsResponse;
 import com.stepstyle.catalog.dto.response.ProductResponse;
 import com.stepstyle.catalog.dto.response.VariantResponse;
@@ -11,6 +13,11 @@ import com.stepstyle.catalog.entity.*;
 import com.stepstyle.catalog.exception.DuplicateResourceException;
 import com.stepstyle.catalog.exception.ResourceNotFoundException;
 import com.stepstyle.catalog.repository.*;
+import com.stepstyle.catalog.repository.spec.ProductSpecification;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -182,10 +189,102 @@ public class ProductService {
         return mapToVariantResponse(savedVariant);
     }
 
+    @Transactional
+    public VariantResponse updateVariant(Long productId, Long variantId, UpdateVariantRequest request) {
+        ProductVariant variant = productVariantRepository.findById(variantId)
+                .orElseThrow(() -> new ResourceNotFoundException("ProductVariant", "id", variantId));
+
+        if (!variant.getProduct().getId().equals(productId)) {
+            throw new ResourceNotFoundException("ProductVariant", "id", variantId);
+        }
+
+        if (request.sku() != null && !request.sku().isBlank()) {
+            String newSku = request.sku().trim();
+            if (!newSku.equalsIgnoreCase(variant.getSku()) && productVariantRepository.existsBySku(newSku)) {
+                throw new DuplicateResourceException("ProductVariant", "sku", newSku);
+            }
+            variant.setSku(newSku);
+        }
+
+        String nextSize = (request.size() != null && !request.size().isBlank())
+                ? request.size().trim()
+                : variant.getSize();
+        String nextColor = (request.color() != null && !request.color().isBlank())
+                ? request.color().trim()
+                : variant.getColor();
+
+        boolean sizeOrColorChanged = !nextSize.equalsIgnoreCase(variant.getSize())
+                || !nextColor.equalsIgnoreCase(variant.getColor());
+        if (sizeOrColorChanged && productVariantRepository.existsByProductIdAndSizeAndColor(productId, nextSize, nextColor)) {
+            throw new DuplicateResourceException(String.format(
+                    "Variant with size '%s' and color '%s' already exists for product ID %d",
+                    nextSize, nextColor, productId));
+        }
+
+        variant.setSize(nextSize);
+        variant.setColor(nextColor);
+        if (request.priceOverride() != null) {
+            variant.setPriceOverride(request.priceOverride());
+        }
+        if (request.stockQuantity() != null) {
+            variant.setStockQuantity(request.stockQuantity());
+        }
+
+        return mapToVariantResponse(productVariantRepository.save(variant));
+    }
+
+    @Transactional
+    public void deleteVariant(Long productId, Long variantId) {
+        ProductVariant variant = productVariantRepository.findById(variantId)
+                .orElseThrow(() -> new ResourceNotFoundException("ProductVariant", "id", variantId));
+
+        if (!variant.getProduct().getId().equals(productId)) {
+            throw new ResourceNotFoundException("ProductVariant", "id", variantId);
+        }
+        variant.getProduct().removeVariant(variant);
+        productVariantRepository.delete(variant);
+    }
+
+    @Transactional
+    public VariantResponse updateVariantStock(Long variantId, Integer stockQuantity) {
+        ProductVariant variant = productVariantRepository.findById(variantId)
+                .orElseThrow(() -> new ResourceNotFoundException("ProductVariant", "id", variantId));
+        variant.setStockQuantity(stockQuantity);
+        return mapToVariantResponse(productVariantRepository.save(variant));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<ProductResponse> getAdminProducts(String keyword,
+                                                          Long categoryId,
+                                                          Long brandId,
+                                                          ProductStatus status,
+                                                          int page,
+                                                          int sizePerPage) {
+        int safePage = Math.max(0, page);
+        int safeSize = sizePerPage <= 0 ? 50 : Math.min(sizePerPage, 200);
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"));
+        Page<Product> productPage = productRepository.findAll(
+                ProductSpecification.filterForAdmin(keyword, categoryId, brandId, status),
+                pageable
+        );
+        return PageResponse.from(productPage.map(this::mapToProductResponse));
+    }
+
     @Transactional(readOnly = true)
     public ProductResponse getProductDetail(Long id) {
+        return getProductDetail(id, false);
+    }
+
+    @Transactional(readOnly = true)
+    public ProductResponse getProductDetail(Long id, boolean includeInactive) {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product", "id", id));
+        if (product.getStatus() == ProductStatus.DELETED) {
+            throw new ResourceNotFoundException("Product", "id", id);
+        }
+        if (!includeInactive && product.getStatus() != ProductStatus.ACTIVE) {
+            throw new ResourceNotFoundException("Product", "id", id);
+        }
         return mapToProductResponse(product);
     }
 

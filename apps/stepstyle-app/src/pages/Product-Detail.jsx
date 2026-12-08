@@ -179,22 +179,13 @@ function ProDuctDetail() {
                 setFetching(true);
                 setNotFound(false);
 
-                let targetId = id;
-                if (!targetId) {
-                    const topPage = await searchCatalogProducts({
-                        page: 0,
-                        sizePerPage: 1,
-                        sortBy: "rankingScore,desc",
-                    });
-                    targetId = topPage.content?.[0]?.id;
-                }
+                const allProducts = await getPublicProducts();
+                let current = null;
 
-                if (!targetId) {
-                    if (active) {
-                        setNotFound(true);
-                        setProduct(null);
-                    }
-                    return;
+                if (id) {
+                    current = await getPublicProductById(id);
+                } else if (allProducts.length > 0) {
+                    current = allProducts[0];
                 }
 
                 const current = await getCatalogProductById(targetId);

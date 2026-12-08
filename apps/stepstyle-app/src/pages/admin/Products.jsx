@@ -14,6 +14,7 @@ import {
   createCategory,
   updateCategory,
   deleteCategory,
+  getBrands,
 } from '../../services/adminProductService';
 
 export default function Products() {
@@ -29,11 +30,13 @@ export default function Products() {
 
 
   // Form states
+  const [brands, setBrands] = useState([]);
   const [newProduct, setNewProduct] = useState({
-    name: '', category_id: '', image: '', original_price: '', status: 'ACTIVE', description: ''
+    name: '', brand_id: '', category_id: '', image: '', original_price: '', status: 'ACTIVE', description: ''
   });
   const [editingProduct, setEditingProduct] = useState(null);
   const [editVariants, setEditVariants] = useState([]);
+  const [deletedVariantIds, setDeletedVariantIds] = useState([]);
   const [showEditVariant, setShowEditVariant] = useState(false);
   const [editingVariant, setEditingVariant] = useState(null);
 
@@ -50,7 +53,21 @@ export default function Products() {
   useEffect(() => {
     getAllProducts();
     getAllCategories();
+    getAllBrands();
   }, []);
+
+  const getAllBrands = async () => {
+    try {
+      const data = await getBrands();
+      const list = Array.isArray(data) ? data : [];
+      setBrands(list);
+      if (list.length > 0) {
+        setNewProduct(prev => (prev.brand_id ? prev : { ...prev, brand_id: String(list[0].id) }));
+      }
+    } catch (error) {
+      console.error("Không thể lấy danh sách thương hiệu", error);
+    }
+  };
 
   const getAllProducts = async () => {
     try {
@@ -87,42 +104,56 @@ export default function Products() {
 
   // Tạo sản phẩm mới
   const handleSubmit = async () => {
+    const numericPrice = parseFloat(String(newProduct.original_price || '').replace(/\./g, '')) || 0;
+    const brandId = newProduct.brand_id ? parseInt(newProduct.brand_id, 10) : (brands[0]?.id || null);
+    const categoryId = newProduct.category_id ? parseInt(newProduct.category_id, 10) : (categories[0]?.ma_danh_muc || null);
+
+    if (!newProduct.name.trim() || numericPrice <= 0 || !brandId || !categoryId) {
+      alert("Vui lòng nhập đầy đủ tên sản phẩm, danh mục, thương hiệu và giá bán hợp lệ (> 0).");
+      return;
+    }
+
+    const validVariants = (variants || []).filter(v => String(v.size || '').trim() && String(v.color || '').trim());
+    if (validVariants.length === 0) {
+      alert("Vui lòng thêm ít nhất 1 biến thể (kích cỡ và màu sắc) cho sản phẩm.");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      const numericPrice = parseFloat(newProduct.original_price.replace(/\./g, '')) || 0;
       const productPayload = {
-        ten_san_pham: newProduct.name,
+        ten_san_pham: newProduct.name.trim(),
         gia_goc: numericPrice,
-        gia_khuyen_mai: numericPrice,
         mo_ta: newProduct.description,
         hinh_anh_dai_dien: newProduct.image,
-        ma_danh_muc: newProduct.category_id ? parseInt(newProduct.category_id) : null,
-        trang_thai: newProduct.status
+        ma_thuong_hieu: brandId,
+        ma_danh_muc: categoryId,
+        trang_thai: newProduct.status,
+        variants: validVariants.map(v => ({
+          sku: v.sku || '',
+          kich_co: String(v.size).trim(),
+          mau_sac: String(v.color).trim(),
+          so_luong_kho: parseInt(v.stock, 10) || 0,
+        })),
       };
 
-      const createdProduct = await createProduct(productPayload);
-      const createdProductId = createdProduct.ma_san_pham;
-
-      if (variants && variants.length > 0) {
-        const variantPromises = variants.map(variant => {
-          const newVariant = {
-            ma_san_pham: createdProductId,
-            kich_co: variant.size,
-            mau_sac: variant.color,
-            so_luong_kho: parseInt(variant.stock) || 0,
-            hinh_anh_bien_the: variant.image || newProduct.image
-          };
-          return createVariant(newVariant);
-        });
-        await Promise.all(variantPromises);
-      }
+      await createProduct(productPayload);
 
       setShowAddProduct(false);
-      setNewProduct({ name: '', category_id: '', image: '', original_price: '', status: 'ACTIVE', description: '' });
+      setNewProduct({
+        name: '',
+        brand_id: brands[0] ? String(brands[0].id) : '',
+        category_id: '',
+        image: '',
+        original_price: '',
+        status: 'ACTIVE',
+        description: '',
+      });
       setVariants([]);
       getAllProducts();
     } catch (error) {
       console.error("Không thể thêm sản phẩm ", error);
+      alert(error?.response?.data?.message || "Thêm sản phẩm thất bại! Vui lòng kiểm tra dữ liệu.");
     } finally {
       setIsSubmitting(false);
     }
@@ -140,6 +171,7 @@ export default function Products() {
       setEditingProduct({
         ma_san_pham: data.ma_san_pham,
         name: data.ten_san_pham || '',
+        brand_id: data.ma_thuong_hieu ? data.ma_thuong_hieu.toString() : (brands[0] ? String(brands[0].id) : ''),
         category_id: data.ma_danh_muc ? data.ma_danh_muc.toString() : '',
         image: data.hinh_anh_dai_dien || '',
         original_price: data.gia_goc ? data.gia_goc.toString() : '',
@@ -148,9 +180,11 @@ export default function Products() {
       });
 
       const sourceVariants = data.danh_sach_bien_the || product.danh_sach_bien_the || [];
+      setDeletedVariantIds([]);
       setEditVariants(
         sourceVariants.map(v => ({
           ma_bien_the: v.ma_bien_the,
+          sku: v.sku ?? '',
           size: v.kich_co ?? v.size ?? '',
           color: v.mau_sac ?? v.color ?? '',
           stock: v.so_luong_kho ?? v.stock ?? 0,
@@ -170,44 +204,54 @@ export default function Products() {
     if (!editingProduct) return;
     setIsSubmitting(true);
     try {
-      const numericPrice = parseFloat(editingProduct.original_price) || 0;
+      const numericPrice = parseFloat(String(editingProduct.original_price || '').replace(/\./g, '')) || 0;
       const updatePayload = {
         ten_san_pham: editingProduct.name,
         gia_goc: numericPrice,
-        gia_khuyen_mai: numericPrice,
         mo_ta: editingProduct.description,
         hinh_anh_dai_dien: editingProduct.image,
-        ma_danh_muc: editingProduct.category_id ? parseInt(editingProduct.category_id) : null,
+        ma_thuong_hieu: editingProduct.brand_id ? parseInt(editingProduct.brand_id, 10) : null,
+        ma_danh_muc: editingProduct.category_id ? parseInt(editingProduct.category_id, 10) : null,
         trang_thai: editingProduct.status
       };
 
       await updateProduct(editingProduct.ma_san_pham, updatePayload);
 
-      if (editVariants && editVariants.length > 0) {
-        const variantPromises = editVariants.map(variant => {
-          const variantPayload = {
-            ma_san_pham: editingProduct.ma_san_pham,
-            kich_co: variant.size.toString(),
-            mau_sac: variant.color,
-            so_luong_kho: parseInt(variant.stock) || 0,
-            hinh_anh_bien_the: variant.image || editingProduct.image || ''
-          };
+      if (deletedVariantIds.length > 0) {
+        await Promise.all(
+          deletedVariantIds.map(vId => deleteVariant(vId, editingProduct.ma_san_pham))
+        );
+      }
 
-          if (variant.ma_bien_the) {
-            return updateVariant(variant.ma_bien_the, variantPayload);
-          } else {
-            return createVariant(variantPayload);
-          }
-        });
+      if (editVariants && editVariants.length > 0) {
+        const variantPromises = editVariants
+          .filter(v => String(v.size || '').trim() && String(v.color || '').trim())
+          .map(variant => {
+            const variantPayload = {
+              ma_san_pham: editingProduct.ma_san_pham,
+              sku: variant.sku || undefined,
+              kich_co: variant.size.toString().trim(),
+              mau_sac: variant.color.trim(),
+              so_luong_kho: parseInt(variant.stock, 10) || 0,
+              hinh_anh_bien_the: variant.image || editingProduct.image || ''
+            };
+
+            if (variant.ma_bien_the) {
+              return updateVariant(variant.ma_bien_the, variantPayload);
+            } else {
+              return createVariant(variantPayload);
+            }
+          });
         await Promise.all(variantPromises);
       }
 
       setShowEditProduct(false);
       setEditingProduct(null);
+      setDeletedVariantIds([]);
       getAllProducts();
     } catch (error) {
       console.error("Khong the cap nhat san pham", error);
-      alert("Cập nhật sản phẩm thất bại!");
+      alert(error?.response?.data?.message || "Cập nhật sản phẩm thất bại!");
     } finally {
       setIsSubmitting(false);
     }
@@ -241,13 +285,14 @@ export default function Products() {
     setVariants([...variants, { size: '', color: '', stock: 0, image: '' }]);
   };
 
-  const handleRemoveVariant = async (id) => {
+  const handleRemoveVariant = async (id, productId) => {
     try {
-      await deleteVariant(id);
+      await deleteVariant(id, productId);
       console.log("Xoa bien the thanh cong");
       getAllProducts();
     } catch (error) {
       console.error("Khong the xoa bien the", error);
+      alert(error?.response?.data?.message || "Không thể xóa biến thể!");
     }
   };
 
@@ -439,13 +484,22 @@ export default function Products() {
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Tên sản phẩm</label>
                     <input name="name" value={newProduct?.name || ''} onChange={handleInputChange} type="text" className="w-full border border-slate-200 focus:border-purple-500 rounded-xl px-4 py-2.5 text-sm outline-none" placeholder="Nhập tên sản phẩm..." />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1.5">Danh mục</label>
                       <select name="category_id" value={newProduct?.category_id || ''} onChange={handleInputChange} className="w-full border border-slate-200 focus:border-purple-500 rounded-xl px-4 py-2.5 text-sm outline-none bg-white">
-                        <option value="">Không có</option>
+                        <option value="">Chọn danh mục</option>
                         {categories.map(cat => (
                           <option key={cat.ma_danh_muc} value={cat.ma_danh_muc}>{cat.ten_danh_muc}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1.5">Thương hiệu</label>
+                      <select name="brand_id" value={newProduct?.brand_id || ''} onChange={handleInputChange} className="w-full border border-slate-200 focus:border-purple-500 rounded-xl px-4 py-2.5 text-sm outline-none bg-white">
+                        <option value="">Chọn thương hiệu</option>
+                        {brands.map(b => (
+                          <option key={b.id} value={b.id}>{b.name}</option>
                         ))}
                       </select>
                     </div>
@@ -604,13 +658,22 @@ export default function Products() {
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Tên sản phẩm</label>
                     <input name="name" value={editingProduct.name} onChange={handleEditInputChange} type="text" className="w-full border border-slate-200 focus:border-purple-500 rounded-xl px-4 py-2.5 text-sm outline-none" placeholder="Nhập tên sản phẩm..." />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1.5">Danh mục</label>
                       <select name="category_id" value={editingProduct.category_id} onChange={handleEditInputChange} className="w-full border border-slate-200 focus:border-purple-500 rounded-xl px-4 py-2.5 text-sm outline-none bg-white">
-                        <option value="">Không có</option>
+                        <option value="">Chọn danh mục</option>
                         {categories.map(cat => (
                           <option key={cat.ma_danh_muc} value={cat.ma_danh_muc}>{cat.ten_danh_muc}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1.5">Thương hiệu</label>
+                      <select name="brand_id" value={editingProduct.brand_id || ''} onChange={handleEditInputChange} className="w-full border border-slate-200 focus:border-purple-500 rounded-xl px-4 py-2.5 text-sm outline-none bg-white">
+                        <option value="">Chọn thương hiệu</option>
+                        {brands.map(b => (
+                          <option key={b.id} value={b.id}>{b.name}</option>
                         ))}
                       </select>
                     </div>
@@ -710,7 +773,12 @@ export default function Products() {
                             <div className="col-span-2 sm:col-span-1 flex justify-end sm:justify-center">
                               <button
                                 type="button"
-                                onClick={() => setEditVariants(editVariants.filter((_, i) => i !== index))}
+                                onClick={() => {
+                                  if (variant.ma_bien_the) {
+                                    setDeletedVariantIds(prev => [...prev, variant.ma_bien_the]);
+                                  }
+                                  setEditVariants(editVariants.filter((_, i) => i !== index));
+                                }}
                                 title="Xóa biến thể"
                                 className="p-2 text-red-500 bg-red-50 hover:bg-red-100 rounded-xl transition-colors"
                               >
@@ -1187,7 +1255,7 @@ export default function Products() {
                                           <button type="button" onClick={() => openEditVariantModal(variant, p.ma_san_pham)} className="text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-lg font-medium text-xs hover:bg-emerald-100 transition-colors">
                                             Sửa
                                           </button>
-                                          <button type="button" onClick={() => handleRemoveVariant(variant.ma_bien_the)} className="text-red-500 bg-red-50 px-3 py-1.5 rounded-lg font-medium text-xs hover:bg-red-100 transition-colors">
+                                          <button type="button" onClick={() => handleRemoveVariant(variant.ma_bien_the, p.ma_san_pham)} className="text-red-500 bg-red-50 px-3 py-1.5 rounded-lg font-medium text-xs hover:bg-red-100 transition-colors">
                                             Xóa
                                           </button>
                                         </td>

@@ -3,7 +3,9 @@ package com.stepstyle.catalog.service;
 import com.stepstyle.catalog.dto.request.ShoeSearchCriteria;
 import com.stepstyle.catalog.dto.response.PageResponse;
 import com.stepstyle.catalog.dto.response.ProductSummaryResponse;
+import com.stepstyle.catalog.dto.response.VariantResponse;
 import com.stepstyle.catalog.entity.Product;
+import com.stepstyle.catalog.entity.ProductVariant;
 import com.stepstyle.catalog.repository.ProductRepository;
 import com.stepstyle.catalog.repository.spec.ProductSpecification;
 import org.springframework.data.domain.Page;
@@ -14,13 +16,18 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.util.List;
+
 @Service
 public class SearchService {
 
     private final ProductRepository productRepository;
+    private final ProductService productService;
 
-    public SearchService(ProductRepository productRepository) {
+    public SearchService(ProductRepository productRepository, ProductService productService) {
         this.productRepository = productRepository;
+        this.productService = productService;
     }
 
     @Transactional(readOnly = true)
@@ -40,7 +47,7 @@ public class SearchService {
                 null
         );
 
-        Specification<Product> spec = ProductSpecification.filterBy(specCriteria);
+        Specification<Product> spec = ProductSpecification.filterBy(specCriteria, criteria.sortBy());
         Page<Product> productPage = productRepository.findAll(spec, pageable);
 
         Page<ProductSummaryResponse> responsePage = productPage.map(this::mapToSummaryResponse);
@@ -54,8 +61,7 @@ public class SearchService {
 
         String normalized = sortBy.trim().toLowerCase();
         return switch (normalized) {
-            case "price,asc" -> Sort.by(Sort.Direction.ASC, "basePrice");
-            case "price,desc" -> Sort.by(Sort.Direction.DESC, "basePrice");
+            case "price,asc", "price,desc" -> Sort.unsorted();
             case "soldcount,desc", "sold_count,desc" -> Sort.by(Sort.Direction.DESC, "metrics.soldCount");
             case "createdat,desc", "created_at,desc" -> Sort.by(Sort.Direction.DESC, "createdAt");
             default -> Sort.by(Sort.Direction.DESC, "metrics.rankingScore");
@@ -63,8 +69,18 @@ public class SearchService {
     }
 
     private ProductSummaryResponse mapToSummaryResponse(Product product) {
+        List<VariantResponse> variantResponses = product.getVariants().stream()
+                .map(productService::mapToVariantResponse)
+                .toList();
+
         boolean inStock = product.getVariants().stream()
                 .anyMatch(v -> v.getStockQuantity() != null && v.getStockQuantity() > 0);
+
+        BigDecimal effectivePrice = product.getVariants().stream()
+                .map(ProductVariant::getEffectivePrice)
+                .filter(p -> p != null)
+                .min(BigDecimal::compareTo)
+                .orElse(product.getBasePrice());
 
         Double avgRating = 0.0;
         Long reviewCount = 0L;
@@ -82,16 +98,20 @@ public class SearchService {
                 product.getId(),
                 product.getName(),
                 product.getSlug(),
+                product.getBrand().getId(),
                 product.getBrand().getName(),
+                product.getCategory().getId(),
                 product.getCategory().getName(),
                 product.getBasePrice(),
+                effectivePrice,
                 product.getThumbnailUrl(),
                 product.getStatus(),
                 avgRating,
                 reviewCount,
                 soldCount,
                 rankingScore,
-                inStock
+                inStock,
+                variantResponses
         );
     }
 }
