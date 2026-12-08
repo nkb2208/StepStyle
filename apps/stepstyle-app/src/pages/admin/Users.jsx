@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { getUsers, getUserById, createUser, updateUser, deleteUser } from '../../services/adminUserService';
 
 const normalizeUser = (u) => ({
@@ -20,7 +20,8 @@ export default function Users() {
   // Email của quản trị viên đang đăng nhập (từ localStorage)
   const currentUserEmail = (() => {
     try {
-      const session = JSON.parse(localStorage.getItem('user') || 'null');
+      const raw = localStorage.getItem('admin_user') || localStorage.getItem('user') || 'null';
+      const session = JSON.parse(raw);
       return String(session?.email || '').toLowerCase();
     } catch { return ''; }
   })();
@@ -32,8 +33,6 @@ export default function Users() {
     email: '',
     password: '',
     phone: '',
-    address: '',
-    role: 'ADMIN',
     active: true
   });
 
@@ -95,8 +94,6 @@ export default function Users() {
         email: '',
         password: '',
         phone: '',
-        address: '',
-        role: 'ADMIN',
         active: true
       });
       setShowAddStaff(false);
@@ -118,8 +115,6 @@ export default function Users() {
       name: staff.name || '',
       email: staff.email || '',
       phone: staff.phone || '',
-      address: staff.address || '',
-      role: 'ADMIN',
       active: staff.active !== false
     });
     setShowEditStaff(true);

@@ -85,10 +85,6 @@ export function loadKeys(): KeyMaterial {
   return cachedKeys;
 }
 
-export function getPublicKeyPem(): string {
-  return loadKeys().publicKey;
-}
-
 export function getPublicKeyJWKS(): { keys: PublicJWK[] } {
   const { publicKey, kid } = loadKeys();
   const jwk = createPublicKey(publicKey).export({ format: "jwk" }) as { kty: string; n: string; e: string };

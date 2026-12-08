@@ -50,16 +50,3 @@ export function authorizePermission(...permissions: Permission[]) {
     next();
   };
 }
-
-/** Require ALL of the given permissions. */
-export function authorizeAllPermissions(...permissions: Permission[]) {
-  return (req: Request, res: Response, next: NextFunction): void => {
-    const user = requireUser(req, res);
-    if (!user) return;
-    if (!AuthorizationService.canAll(user.role, permissions)) {
-      sendError(res, 403, "FORBIDDEN", "Missing required permissions for this resource");
-      return;
-    }
-    next();
-  };
-}

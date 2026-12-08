@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { formatPrice } from '../../data';
+import { formatPrice } from '../../utils/format';
 import {
   getProducts,
   findProducts,
@@ -228,23 +228,11 @@ export default function Products() {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    if (name === 'original_price') {
-      const numericValue = value;
-      const formattedValue = numericValue;
-      setNewProduct(prev => ({ ...prev, [name]: formattedValue }));
-      return;
-    }
     setNewProduct(prev => ({ ...prev, [name]: value }));
   };
 
   const handleEditInputChange = (e) => {
     const { name, value } = e.target;
-    if (name === 'original_price') {
-      const numericValue = value;
-      const formattedValue = numericValue;
-      setEditingProduct(prev => ({ ...prev, [name]: formattedValue }));
-      return;
-    }
     setEditingProduct(prev => ({ ...prev, [name]: value }));
   };
 

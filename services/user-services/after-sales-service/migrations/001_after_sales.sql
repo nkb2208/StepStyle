@@ -1,7 +1,6 @@
 SET NAMES utf8mb4;
 USE stepstyle_db;
 
--- ═══ BẢNG DANHGIA: đánh giá sản phẩm sau khi mua (không dùng cột trang_thai) ═══
 CREATE TABLE IF NOT EXISTS danhgia
 (
     ma_danh_gia   BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -18,21 +17,20 @@ CREATE TABLE IF NOT EXISTS danhgia
         REFERENCES sanpham (ma_san_pham) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_danhgia_donhang FOREIGN KEY (ma_don_hang)
         REFERENCES donhang (ma_don_hang) ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT uq_danhgia_donhang_sanpham UNIQUE (ma_don_hang, ma_san_pham), -- mỗi sản phẩm trong đơn chỉ đánh giá 1 lần
+    CONSTRAINT uq_danhgia_donhang_sanpham UNIQUE (ma_don_hang, ma_san_pham),
     CONSTRAINT chk_danhgia_sao CHECK (so_sao BETWEEN 1 AND 5),
     INDEX idx_danhgia_sanpham (ma_san_pham)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci;
 
--- ═══ BẢNG YEUCAUHAUMAI: đổi size / trả hàng / hỗ trợ ═══
 CREATE TABLE IF NOT EXISTS yeucauhaumai
 (
     ma_yeu_cau         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     ma_nguoi_dung      INT UNSIGNED                                                      NOT NULL,
     ma_don_hang        BIGINT UNSIGNED                                                   NOT NULL,
-    ma_bien_the        INT UNSIGNED                                                      NULL, -- biến thể đang muốn đổi/trả
-    ma_bien_the_moi    INT UNSIGNED                                                      NULL, -- biến thể muốn đổi sang (chỉ với EXCHANGE)
+    ma_bien_the        INT UNSIGNED                                                      NULL,
+    ma_bien_the_moi    INT UNSIGNED                                                      NULL,
     loai_yeu_cau       ENUM ('EXCHANGE', 'RETURN', 'SUPPORT')                            NOT NULL,
     ly_do              TEXT                                                              NOT NULL,
     trang_thai         ENUM ('PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',

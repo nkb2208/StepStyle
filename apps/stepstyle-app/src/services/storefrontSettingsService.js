@@ -8,7 +8,3 @@ export const getPublicSettings = async () => {
   const response = await settingsApiClient.get('/public');
   return response.data;
 };
-
-export default {
-  getPublicSettings,
-};

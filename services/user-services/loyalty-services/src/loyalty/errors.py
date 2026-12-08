@@ -36,10 +36,6 @@ class ApiError(Exception):
         self.message = message
 
 
-def unauthorized(code: str, message: str) -> ApiError:
-    return ApiError(401, code, message)
-
-
 def forbidden(message: str = "Insufficient permissions for this resource") -> ApiError:
     return ApiError(403, "FORBIDDEN", message)
 

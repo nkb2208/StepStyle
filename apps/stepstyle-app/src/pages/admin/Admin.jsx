@@ -19,14 +19,6 @@ const navItems = [
   { id: 'settings', label: 'Cài đặt hệ thống', icon: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z' },
 ];
 
-const MONTHLY = [
-  { month: 'T3', rev: 42, orders: 18 }, { month: 'T4', rev: 67, orders: 28 },
-  { month: 'T5', rev: 55, orders: 23 }, { month: 'T6', rev: 89, orders: 41 },
-  { month: 'T7', rev: 72, orders: 33 }, { month: 'T8', rev: 95, orders: 47 },
-  { month: 'T9', rev: 88, orders: 42 },
-];
-const maxRev = Math.max(...MONTHLY.map(r => r.rev));
-
 export default function Admin() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -216,10 +208,10 @@ export default function Admin() {
         </header>
 
         <main className="p-4 sm:p-6 lg:p-8">
-          {activeTab === 'dashboard' && <Dashboard MONTHLY={MONTHLY} maxRev={maxRev} />}
+          {activeTab === 'dashboard' && <Dashboard />}
           {activeTab === 'products' && <Products />}
           {activeTab === 'users' && <Users />}
-          {activeTab === 'reports' && <Reports MONTHLY={MONTHLY} maxRev={maxRev} />}
+          {activeTab === 'reports' && <Reports />}
           {activeTab === 'orders' && <Orders />}
           {activeTab === 'after-sales' && <AfterSales />}
           {activeTab === 'settings' && <Settings />}

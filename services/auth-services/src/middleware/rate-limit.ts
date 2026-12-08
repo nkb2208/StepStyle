@@ -9,7 +9,7 @@ function buildMessage(code: string, message: string) {
 /** Skips the limiter entirely when RATE_LIMIT_ENABLED=false (used by automated tests). */
 function maybe(limiter: RequestHandler): RequestHandler {
   return (req, res, next) => {
-    if (process.env.RATE_LIMIT_ENABLED === "false") {
+    if (!config.rateLimitEnabled) {
       next();
       return;
     }

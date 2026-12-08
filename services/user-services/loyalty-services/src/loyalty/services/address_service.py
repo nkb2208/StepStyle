@@ -5,12 +5,11 @@ from __future__ import annotations
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from loyalty.config import get_settings
 from loyalty.errors import bad_request, not_found
 from loyalty.models import DiaChiGiaoHang
 from loyalty.schemas import AddressCreate, AddressUpdate
 from loyalty.security import CurrentUser
-
-MAX_ADDRESSES = 10
 
 
 class AddressService:
@@ -40,8 +39,9 @@ class AddressService:
 
     async def create_address(self, user: CurrentUser, data: AddressCreate) -> DiaChiGiaoHang:
         existing = await self.list_addresses(user)
-        if len(existing) >= MAX_ADDRESSES:
-            raise bad_request("ADDRESS_LIMIT", f"Tối đa {MAX_ADDRESSES} địa chỉ")
+        max_addresses = get_settings().max_addresses
+        if len(existing) >= max_addresses:
+            raise bad_request("ADDRESS_LIMIT", f"Tối đa {max_addresses} địa chỉ")
 
         make_default = data.mac_dinh or not existing  # địa chỉ đầu tiên luôn là mặc định
         if make_default:

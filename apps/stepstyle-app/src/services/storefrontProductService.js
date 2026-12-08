@@ -36,9 +36,3 @@ export const getPublicCategories = async () => {
   const response = await publicProductClient.get('/public/categories');
   return Array.isArray(response.data) ? response.data : [];
 };
-
-export default {
-  getPublicProducts,
-  getPublicProductById,
-  getPublicCategories,
-};

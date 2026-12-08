@@ -1,8 +1,3 @@
-"""HTTP clients cho API contract của After-Sales Service:
-- Order Service (Service 4): xác minh chủ đơn hàng và sản phẩm đã mua (fail-closed)
-- Catalog & Search Service (Service 3): đẩy metrics đánh giá tối ưu tìm kiếm (best-effort)
-"""
-
 from __future__ import annotations
 
 import json
@@ -20,8 +15,6 @@ logger = logging.getLogger(__name__)
 
 
 class OrderContractError(APIException):
-    """Lỗi trả về từ hợp đồng xác minh đơn hàng với Order Service."""
-
     def __init__(self, detail: str, code: str, status_code: int) -> None:
         self.status_code = status_code
         super().__init__(detail={"detail": detail, "code": code}, code=code)
@@ -45,11 +38,6 @@ def verify_order_purchase(
     ma_bien_the: int | None = None,
     require_delivered: bool = True,
 ) -> dict[str, Any]:
-    """Gọi Order Service để xác minh đơn hàng thuộc đúng người dùng và chứa sản phẩm/biến thể.
-
-    Contract endpoint:
-        GET {ORDER_SERVICE_URL}/api/internal/orders/{ma_don_hang}/verify-purchase
-    """
     base_url = getattr(settings, "ORDER_SERVICE_URL", "http://127.0.0.1:8000").rstrip("/")
     timeout = float(getattr(settings, "ORDER_SERVICE_TIMEOUT", 5.0))
     internal_api_key = getattr(settings, "INTERNAL_API_KEY", "")
@@ -133,14 +121,6 @@ def sync_product_review_metrics(
     review_count_delta: int,
     sold_count_delta: int = 0,
 ) -> dict[str, Any]:
-    """Đẩy dữ liệu đánh giá sản phẩm sang Catalog & Search Service (best-effort).
-
-    Contract endpoint:
-        POST {CATALOG_SERVICE_URL}/api/v1/internal/products/{ma_san_pham}/metrics
-        Body: {"newAvgRating": float, "reviewCountDelta": int, "soldCountDelta": int}
-
-    Không raise exception nếu Catalog Service không khả dụng để tránh gián đoạn thao tác đánh giá của khách hàng.
-    """
     if not getattr(settings, "CATALOG_SYNC_ENABLED", True):
         return {"synced": False, "skipped": True, "reason": "CATALOG_SYNC_DISABLED"}
 

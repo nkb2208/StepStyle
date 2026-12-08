@@ -55,7 +55,7 @@ function Footer(){
             </div>
 
             <div className='border-t border-gray-700 px-4 py-5 flex items-center justify-center text-center text-gray-400 text-xs'>
-                © 2025 StepStyle. Tất cả quyền được bảo lưu.
+                © {new Date().getFullYear()} StepStyle. Tất cả quyền được bảo lưu.
             </div>
         </footer>
     );

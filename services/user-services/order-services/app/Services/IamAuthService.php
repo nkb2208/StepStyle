@@ -105,18 +105,6 @@ class IamAuthService
         return null;
     }
 
-    public function authorizeStaff(array $authUser): ?JsonResponse
-    {
-        if (!empty($authUser['is_staff'])) {
-            return null;
-        }
-
-        return response()->json([
-            'status'  => 'error',
-            'message' => 'Bạn không có quyền quản trị để thực hiện thao tác này.',
-        ], 403);
-    }
-
     public function errorResponse(array $authResult): JsonResponse
     {
         return response()->json([

@@ -2,7 +2,7 @@ import axios from 'axios';
 import { refreshToken as requestRefreshToken } from './authService';
 
 const orderApiClient = axios.create({
-  baseURL: import.meta.env.VITE_CUSTOMER_ORDER_API_URL || 'http://127.0.0.1:8000/api',
+  baseURL: import.meta.env.VITE_CUSTOMER_ORDER_API_URL || 'http://localhost:8000/api',
   headers: {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
@@ -120,16 +120,6 @@ export const getMyOrders = async () => {
   return response.data;
 };
 
-export const getOrderDetails = async (orderId) => {
-  const response = await orderApiClient.get(`/orders/${orderId}`);
-  return response.data;
-};
-
-export const getOrderPaymentStatus = async (orderId) => {
-  const response = await orderApiClient.get(`/payments/${orderId}/status`);
-  return response.data;
-};
-
 export const cancelOrder = async (orderId) => {
   const response = await orderApiClient.put(`/orders/${orderId}/cancel`);
   return response.data;
@@ -140,4 +130,12 @@ export const confirmOrderReceived = async (orderId) => {
   return response.data;
 };
 
-export default orderApiClient;
+export const createMomoPayment = async (orderId) => {
+  const response = await orderApiClient.post(`/payments/${orderId}/momo`);
+  return response.data;
+};
+
+export const createVnpayPayment = async (orderId) => {
+  const response = await orderApiClient.post(`/payments/${orderId}/vnpay`);
+  return response.data;
+};

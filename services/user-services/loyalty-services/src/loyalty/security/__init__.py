@@ -1,10 +1,7 @@
-"""JWT verification dependencies cho user-service.
+"""JWT verification dependencies cho loyalty-service.
 
 Xác thực access token RS256 từ auth-service qua JWKS endpoint.
-Cung cấp các FastAPI dependencies:
-- ``require_admin``   – chỉ cho phép quản trị viên (role == ADMIN)
-- ``require_customer``– chỉ cho phép khách hàng thành viên (role == CUSTOMER hoặc ADMIN)
-- ``get_current_user``– lấy thông tin principal từ token (bất kỳ vai trò)
+Cung cấp FastAPI dependency ``get_current_user``.
 """
 
 from __future__ import annotations
@@ -51,14 +48,6 @@ class CurrentUser:
         self.email_verified = email_verified
         self.token = token
 
-    @property
-    def is_admin(self) -> bool:
-        return self.role == "ADMIN"
-
-    @property
-    def is_customer(self) -> bool:
-        return self.role in {"CUSTOMER", "ADMIN"}
-
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(_bearer),
@@ -90,29 +79,3 @@ async def get_current_user(
         email_verified=bool(payload.get("emailVerified", False)),
         token=token,
     )
-
-
-async def require_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-    """Chỉ cho phép quản trị viên (role == ADMIN)."""
-    if not user.is_admin:
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "FORBIDDEN",
-                "message": "Chỉ quản trị viên mới có quyền thực hiện thao tác này",
-            },
-        )
-    return user
-
-
-async def require_customer(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-    """Cho phép khách hàng thành viên đã đăng nhập (CUSTOMER hoặc ADMIN)."""
-    if not user.is_customer:
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "FORBIDDEN",
-                "message": "Cần đăng nhập để thực hiện thao tác này",
-            },
-        )
-    return user

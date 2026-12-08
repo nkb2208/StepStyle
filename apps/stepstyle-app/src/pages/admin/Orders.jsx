@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { formatPrice } from '../../data';
+import { formatPrice } from '../../utils/format';
 import { getUsers } from '../../services/adminUserService';
 import {
   getOrders,

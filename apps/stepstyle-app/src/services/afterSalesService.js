@@ -388,29 +388,3 @@ export const deleteAfterSalesRequest = async (requestId, actor = {}) => {
     headers: buildActorHeaders(actor),
   });
 };
-
-export default {
-  AFTER_SALES_API_URL,
-  STAR_LABELS,
-  REQUEST_TYPES,
-  REQUEST_STATUSES,
-  ADMIN_NEXT_STATUSES,
-  getCurrentUserDisplayName,
-  formatDateVN,
-  saveAfterSalesContext,
-  readAfterSalesContext,
-  clearAfterSalesContext,
-  afterSalesErrorMessage,
-  formatDateTimeVN,
-  listReviews,
-  getProductReviewSummary,
-  createReview,
-  updateReview,
-  deleteReview,
-  listAfterSalesRequests,
-  createAfterSalesRequest,
-  updateAfterSalesRequest,
-  cancelAfterSalesRequest,
-  processAfterSalesRequest,
-  deleteAfterSalesRequest,
-};

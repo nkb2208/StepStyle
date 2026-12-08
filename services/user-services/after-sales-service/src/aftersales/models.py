@@ -3,8 +3,6 @@ from django.db import models
 
 
 class DanhGia(models.Model):
-    """Bảng `danhgia` (đã tạo bằng SQL trong stepstyle_db, Django chỉ đọc/ghi)."""
-
     ma_danh_gia = models.BigAutoField(primary_key=True)
     ma_nguoi_dung = models.PositiveIntegerField()
     ma_san_pham = models.PositiveIntegerField()
@@ -15,13 +13,11 @@ class DanhGia(models.Model):
     ngay_cap_nhat = models.DateTimeField(auto_now=True)
 
     class Meta:
-        managed = False  # không để Django tạo/sửa bảng
+        managed = False
         db_table = "danhgia"
 
 
 class YeuCauHauMai(models.Model):
-    """Bảng `yeucauhaumai`: yêu cầu đổi size / trả hàng / hỗ trợ."""
-
     ma_yeu_cau = models.BigAutoField(primary_key=True)
     ma_nguoi_dung = models.PositiveIntegerField()
     ma_don_hang = models.PositiveBigIntegerField()

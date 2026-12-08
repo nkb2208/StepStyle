@@ -8,29 +8,8 @@ from fastapi.responses import JSONResponse
 logger = logging.getLogger("reporting.errors")
 
 
-class ReportingError(Exception):
-    def __init__(self, message: str, code: str = "REPORTING_ERROR", status_code: int = 400):
-        super().__init__(message)
-        self.message = message
-        self.code = code
-        self.status_code = status_code
-
-
 # Exception Handlers Registration
 def register_exception_handlers(app: FastAPI) -> None:
-    @app.exception_handler(ReportingError)
-    async def reporting_error_handler(request: Request, exc: ReportingError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={
-                "success": False,
-                "error": {
-                    "code": exc.code,
-                    "message": exc.message,
-                },
-            },
-        )
-
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
         return JSONResponse(

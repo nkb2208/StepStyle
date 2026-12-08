@@ -148,9 +148,7 @@ class YeuCauHauMaiUpdateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"ma_bien_the_moi": "Trường ma_bien_the_moi chỉ được sử dụng cho yêu cầu loại EXCHANGE."}
                 )
-            # Khi đổi từ EXCHANGE sang RETURN/SUPPORT mà không truyền ma_bien_the_moi -> tự động xóa giá trị cũ
             attrs["ma_bien_the_moi"] = None
-            ma_bien_the_moi = None
 
         if loai == "EXCHANGE" and ma_bien_the is not None and ma_bien_the_moi is not None:
             if ma_bien_the == ma_bien_the_moi:

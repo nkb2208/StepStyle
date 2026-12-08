@@ -64,12 +64,10 @@ DATABASES = {
     }
 }
 
-# ── Inter-service contract: Order Service (Service 4) ──
 ORDER_SERVICE_URL = os.environ.get("ORDER_SERVICE_URL", "http://127.0.0.1:8000").rstrip("/")
 ORDER_SERVICE_TIMEOUT = float(os.environ.get("ORDER_SERVICE_TIMEOUT", "5.0"))
 INTERNAL_API_KEY = os.environ.get("INTERNAL_API_KEY", "")
 
-# ── Inter-service contract: Catalog & Search Service (Service 3) ──
 CATALOG_SERVICE_URL = os.environ.get("CATALOG_SERVICE_URL", "http://127.0.0.1:8083").rstrip("/")
 CATALOG_SERVICE_TIMEOUT = float(os.environ.get("CATALOG_SERVICE_TIMEOUT", "3.0"))
 CATALOG_SYNC_ENABLED = os.environ.get("CATALOG_SYNC_ENABLED", "true").strip().lower() in ("true", "1", "yes")
