@@ -1,356 +1,281 @@
-# StepStyle App 👟
+# StepStyle 👟 — Hệ thống Thương mại Điện tử Bán Giày (Microservices)
 
-Một hệ thống thương mại điện tử bán giày dép được xây dựng theo kiến trúc **Frontend React (Vite + Tailwind CSS)** kết hợp với hệ thống **Microservices (Auth, Admin Product, User, Reporting, System Config)** chạy trên Docker.
-
-## 🚀 Công nghệ sử dụng
-* **Frontend:** React, Vite, Tailwind CSS, React Router DOM, Axios
-* **Auth Service:** Node.js / Bun, TypeScript, Express, Better Auth, MongoDB (RS256 JWT + JWKS)
-* **Admin Microservices:** Python, FastAPI, SQLAlchemy, MySQL 8.4
+Hệ thống bán giày trực tuyến xây dựng theo kiến trúc **Microservices**, kết hợp **React (Vite + Tailwind CSS)** cho giao diện Storefront & Admin với các dịch vụ độc lập cho **Xác thực (Auth)**, **Phân hệ Khách hàng (User Services)** và **Phân hệ Quản trị (Admin Services)**.
 
 ---
 
-## 🛠️ Hướng dẫn cài đặt & khởi chạy toàn hệ thống
+## 1. Công nghệ sử dụng
 
-### 1. Khởi chạy các Backend Microservices (Docker Compose)
+- **Frontend (`apps/stepstyle-app`):** React 19, Vite, Tailwind CSS, React Router DOM, Axios, Chart.js
+- **Auth Service:** Bun / Node.js, TypeScript, Express, Better Auth, MongoDB (RS256 JWT + JWKS, RBAC)
+- **User Services:**
+  - **Catalog & Search Service:** Java 17, Spring Boot 3, Spring Data JPA, Flyway, Springdoc OpenAPI, MySQL (`stepstyle_catalog`)
+  - **Order & Checkout Service:** PHP 8.2, Laravel, L5-Swagger, MySQL (`stepstyle_db`) — Thanh toán **COD**
+  - **Loyalty & Profile Service:** Python 3.11+, FastAPI, SQLAlchemy (async), MySQL (`stepstyle_db`)
+  - **After-Sales & Feedback Service:** Python 3.13, Django REST Framework, `drf-spectacular`, MySQL (`stepstyle_db`)
+- **Admin Services:** Python 3.11+, FastAPI, SQLAlchemy, MySQL (`stepstyle_db`)
+- **Hạ tầng:** Docker Compose, MySQL 8.4, MongoDB 7, Mailpit (SMTP test), Nginx (serve Frontend trên Docker)
 
-Đảm bảo máy tính đã cài đặt và bật **Docker Desktop**. Mở Terminal tại thư mục gốc `StepStyle` và chạy:
+---
+
+## 2. Danh sách Services, Cổng (Port) & Đường dẫn Swagger UI
+
+### Giao diện & Xác thực
+
+| Thành phần | Container | URL truy cập | Swagger / API Docs |
+| :--- | :--- | :--- | :--- |
+| **Frontend (Docker)** | `stepstyle-frontend` | `http://localhost:5175` | Trang khách: `/home`, `/products` · Trang Admin: `/admin/login` |
+| **Frontend (Local Dev)** | *(Vite)* | `http://localhost:5173` | Trang khách: `/home`, `/products` · Trang Admin: `/admin/login` |
+| **Auth Service** | `auth-service` | `http://localhost:4000` | Spec: [`openapi/auth-api.openapi.yaml`](./openapi/auth-api.openapi.yaml) · Health: `http://localhost:4000/health` · JWKS: `http://localhost:4000/.well-known/jwks.json` |
+
+### User Services (Phân hệ Khách hàng)
+
+| Service | Container | Base URL | Đường dẫn Swagger UI | OpenAPI Schema |
+| :--- | :--- | :--- | :--- | :--- |
+| **Order & Checkout Service** *(Giỏ hàng, Đặt hàng COD)* | `laravel-checkout-service` | `http://localhost:8000` | **`http://localhost:8000/api/documentation`** | `http://localhost:8000/docs/api-docs.json` |
+| **Loyalty & Profile Service** *(Hồ sơ, Avatar, Sổ địa chỉ, Hạng VIP)* | `loyalty-service` | `http://localhost:8002` | **`http://localhost:8002/docs`** | `http://localhost:8002/openapi.json` |
+| **After-Sales & Feedback Service** *(Đổi/trả hàng, Đánh giá sản phẩm)* | `after-sales-service` | `http://localhost:8005` | **`http://localhost:8005/api/docs/`** | `http://localhost:8005/api/schema/` |
+| **Catalog & Search Service** *(Danh mục, Tìm kiếm lọc đa tiêu chí, Xếp hạng)* | `stepstyle-catalog-service` | `http://localhost:8083` | **`http://localhost:8083/swagger-ui/index.html`** | `http://localhost:8083/v3/api-docs` |
+
+### Admin Services (Phân hệ Quản trị)
+
+| Service | Container | Base URL | Đường dẫn Swagger UI | OpenAPI Schema |
+| :--- | :--- | :--- | :--- | :--- |
+| **System Config Service** *(Cấu hình cửa hàng, Vận chuyển, Thanh toán)* | `system-config-service` | `http://localhost:4004` | **`http://localhost:4004/docs`** | `http://localhost:4004/openapi.json` |
+| **User Management Service** *(Quản lý tài khoản & phân quyền)* | `user-service` | `http://localhost:4005` | **`http://localhost:4005/docs`** | `http://localhost:4005/openapi.json` |
+| **Reporting & Analytics Service** *(Báo cáo doanh thu & thống kê)* | `reporting-service` | `http://localhost:4006` | **`http://localhost:4006/docs`** | `http://localhost:4006/openapi.json` |
+| **Admin Order Service** *(Quản lý & xử lý đơn hàng Admin)* | `order-service` | `http://localhost:4007` | **`http://localhost:4007/docs`** | `http://localhost:4007/openapi.json` |
+| **Admin Product Service** *(Service sản phẩm phụ trợ)* | `admin-product-service` | `http://localhost:4008` | **`http://localhost:4008/docs`** | `http://localhost:4008/openapi.json` |
+
+### Hạ tầng (Infrastructure)
+
+| Thành phần | Container | Địa chỉ | Ghi chú |
+| :--- | :--- | :--- | :--- |
+| **MySQL 8.4** | `stepstyle-mysql` | `localhost:3307` (`3306` nội bộ) | User: `root` · Pass: `root` · DB: `stepstyle_db` & `stepstyle_catalog` |
+| **MongoDB 7** | `auth-mongodb` | `localhost:27017` | Database `auth-db` cho `auth-service` |
+| **Mailpit** | `auth-mailpit` | `http://localhost:8025` (Web UI) | SMTP test trên cổng `1025` |
+
+---
+
+## 3. Hướng dẫn cài đặt & chạy bằng Docker (Khuyên dùng)
+
+### Yêu cầu
+- Đã cài đặt và mở **Docker Desktop** (hỗ trợ Docker Compose v2).
+
+### Bước 1: Clone dự án & khởi chạy toàn bộ hệ thống (gồm cả Frontend)
+Mở Terminal tại thư mục gốc `StepStyle` và chạy:
 
 ```bash
 docker compose up -d --build
 ```
 
-Truy cập Swagger UI tại: **`http://localhost:8005/api/docs/`
+Lệnh trên sẽ tự động build và khởi động **14 containers** (MySQL, MongoDB, Mailpit, Auth, 4 User Services, 5 Admin Services và Frontend Nginx), đồng thời tự chạy các SQL init/migration cho `stepstyle_db` và `stepstyle_catalog`.
 
-Lệnh trên sẽ tự động khởi tạo cơ sở dữ liệu và toàn bộ các service:
-
-| Service | Container | Cổng (Port) | Mô tả / Swagger Docs |
-| :--- | :--- | :--- | :--- |
-| **Auth Service** | `auth-service` | `http://localhost:4000` | Xác thực tập trung (JWT RS256, JWKS) |
-| **System Config (Settings)** | `system-config-service` | `http://localhost:4004` | Cài đặt hệ thống (`http://localhost:4004/docs`) |
-| **User Service** | `user-service` | `http://localhost:4005` | Quản lý người dùng (`http://localhost:4005/docs`) |
-| **Reporting Service** | `reporting-service` | `http://localhost:4006` | Báo cáo & thống kê (`http://localhost:4006/docs`) |
-| **Admin Product Service** | `admin-product-service` | `http://localhost:8001` | Quản lý sản phẩm & danh mục (`http://localhost:8001/docs`) |
-| **Product Service (Store)** | `product-service` | `http://localhost:4002` | Dịch vụ sản phẩm (MongoDB) |
-| **MySQL Database** | `stepstyle-mysql` | `localhost:3307` (`3306` nội bộ) | DB `stepstyle_db` (user: `root`, pass: `root`) |
-| **MongoDB** | `auth-mongodb` | `localhost:27017` | DB cho Auth Service |
-| **Mailpit** | `auth-mailpit` | `http://localhost:8025` | Giao diện kiểm tra email local |
-
-Để kiểm tra trạng thái các container đang chạy:
+### Bước 2: Kiểm tra trạng thái container
 ```bash
 docker compose ps
 ```
+Đợi các service (đặc biệt là `stepstyle-mysql`, `auth-service`, `stepstyle-catalog-service`, `stepstyle-frontend`) chuyển sang trạng thái `Up (healthy)`.
+
+### Bước 3: Truy cập ứng dụng
+- **Trang mua sắm (Khách hàng):** `http://localhost:5175`
+- **Trang quản trị (Admin):** `http://localhost:5175/admin/login`
+- **Hộp thư test (Mailpit):** `http://localhost:8025`
+
+### Các lệnh Docker hữu ích
+```bash
+# Cập nhật & build lại riêng Frontend sau khi sửa code UI
+docker compose up -d --build --no-deps frontend
+
+# Cập nhật & build lại một Backend Service bất kỳ (ví dụ: catalog-service hoặc checkout-service)
+docker compose up -d --build --no-deps catalog-service
+
+# Xem log của một container
+docker logs -f stepstyle-catalog-service
+
+# Dừng toàn bộ hệ thống (giữ lại dữ liệu DB)
+docker compose down
+
+# Dừng và xóa sạch volume DB để khởi tạo lại dữ liệu từ đầu
+docker compose down -v
+```
 
 ---
 
-### 2. Khởi chạy giao diện Frontend (`stepstyle-app`)
+## 4. Hướng dẫn cài đặt & chạy Local (Development)
 
-Mở một Terminal mới và di chuyển vào thư mục ứng dụng React:
+### Yêu cầu môi trường
+- **Node.js** ≥ 20 & **npm** (Frontend)
+- **Bun** ≥ 1.1 (Auth Service)
+- **Java 17** & **Maven 3.9+** (Catalog & Search Service)
+- **PHP 8.2+** & **Composer** (Order & Checkout Service)
+- **Python 3.11+** & `pip` (Loyalty, After-Sales, các Admin Services)
+- **MySQL 8.x** và **MongoDB 7.x**
 
+### Bước 1: Chuẩn bị Database & Mailpit
+Cách nhanh nhất là chỉ bật hạ tầng bằng Docker (MySQL cổng `3307`, MongoDB cổng `27017`, Mailpit cổng `1025/8025`):
+
+```bash
+docker compose up -d mysql mongodb mailpit
+```
+
+> Nếu dùng MySQL cài trực tiếp trên máy (cổng `3306`), hãy tạo 2 database `stepstyle_db` và `stepstyle_catalog`, import lần lượt:
+> 1. `services/user-services/catalog_search_service/init-db.sql`
+> 2. `services/admin-services/system-config-service/StepStyle-v2.sql`
+> 3. `services/user-services/after-sales-service/migrations/001_after_sales.sql`
+
+### Bước 2: Chạy Auth Service (`:4000`)
+```bash
+bun install
+# Tạo file .env từ services/auth-services/.env.example nếu chưa có
+bun run dev
+```
+- Lần chạy đầu sẽ tự sinh cặp khóa RS256 và công bố JWKS tại `http://localhost:4000/.well-known/jwks.json`.
+
+### Bước 3: Chạy các User Services
+
+Mở mỗi service ở một cửa sổ Terminal riêng (đảm bảo biến môi trường trỏ đúng MySQL `127.0.0.1:3307` hoặc `3306` và `JWKS_URL=http://localhost:4000/.well-known/jwks.json`):
+
+**1. Catalog & Search Service (`:8083`)**
+```bash
+cd services/user-services/catalog_search_service
+mvn spring-boot:run -Dspring-boot.run.arguments="--server.port=8083 --spring.datasource.url=jdbc:mysql://127.0.0.1:3307/stepstyle_catalog?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh"
+```
+
+**2. Order & Checkout Service (`:8000`)**
+```bash
+cd services/user-services/order-services
+composer install
+cp .env.example .env
+php artisan key:generate
+php artisan migrate
+php artisan l5-swagger:generate
+php artisan serve --host=0.0.0.0 --port=8000
+```
+
+**3. Loyalty & Profile Service (`:8002`)**
+```bash
+cd services/user-services/loyalty-services
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1  |  Linux/macOS: source .venv/bin/activate
+pip install -e .
+$env:PYTHONPATH="src"; uvicorn loyalty.main:app --host 0.0.0.0 --port 8002 --reload
+```
+
+**4. After-Sales & Feedback Service (`:8005`)**
+```bash
+cd services/user-services/after-sales-service
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+$env:PYTHONPATH="src"; python src/manage.py runserver 0.0.0.0:8005
+```
+
+### Bước 4: Chạy các Admin Services (`:4004` – `:4008`)
+
+Mỗi service cài dependencies từ `requirements.txt` hoặc `pyproject.toml` và chạy trong môi trường ảo tương ứng:
+
+```bash
+# 1. System Config Service (:4004)
+cd services/admin-services/system-config-service
+pip install -e .
+$env:PYTHONPATH="src"; uvicorn systemconfig.main:app --host 0.0.0.0 --port 4004 --reload
+
+# 2. User Management Service (:4005)
+cd services/admin-services/user-service
+pip install -e .
+$env:PYTHONPATH="src"; uvicorn user.main:app --host 0.0.0.0 --port 4005 --reload
+
+# 3. Reporting Service (:4006)
+cd services/admin-services/reporting-service/reporting-service
+pip install -r requirements.txt
+python -m reporting.main
+
+# 4. Admin Order Service (:4007)
+cd services/admin-services/order-service
+pip install -e .
+$env:PYTHONPATH="src"; uvicorn order.main:app --host 0.0.0.0 --port 4007 --reload
+
+# 5. Admin Product Service (:4008 - phụ trợ)
+cd services/admin-services/product-service
+pip install -r requirements.txt
+uvicorn main:app --host 0.0.0.0 --port 4008 --reload
+```
+
+> **Lưu ý trên Linux/macOS:** thay `$env:PYTHONPATH="src";` bằng `PYTHONPATH=src`.
+
+### Bước 5: Chạy Frontend (`:5173`)
 ```bash
 cd apps/stepstyle-app
 npm install --workspaces=false
+```
+
+Kiểm tra file `apps/stepstyle-app/.env`:
+```env
+VITE_ADMIN_API_URL=http://localhost:4004/api/admin
+VITE_CUSTOMER_ORDER_API_URL=http://localhost:8000/api
+VITE_ADMIN_ORDER_API_URL=http://localhost:4007/api/v1
+VITE_CATALOG_API_URL=http://localhost:8083
+```
+
+Khởi chạy dev server:
+```bash
 npm run dev
 ```
-
-Sau khi chạy thành công, mở trình duyệt tại: **`http://localhost:5173`**
-
----
-
-### 3. Hướng dẫn đăng nhập & Test phân hệ Admin
-
-1. Truy cập trang đăng nhập quản trị tại: **`http://localhost:5173/admin/login`** *(lưu ý: trang `/login` chỉ dành cho khách mua hàng)*.
-2. Sử dụng tài khoản Admin mặc định được khởi tạo sẵn từ `docker-compose.yml`:
-   - **Email:** `admin@gmail.com`
-   - **Mật khẩu:** `1234`
-3. Sau khi đăng nhập thành công, hệ thống chuyển hướng vào **`http://localhost:5173/admin`**. Tại đây có thể kiểm thử:
-   - **Tổng quan (Dashboard):** Thống kê doanh thu, đơn hàng, số lượng khách hàng/nhân sự và biểu đồ phân bổ người dùng (kết nối `reporting-service` & `user-service`).
-   - **Quản lý sản phẩm (Products):** Thêm/sửa/xoá sản phẩm, biến thể (size, màu, tồn kho) và danh mục sản phẩm (kết nối `admin-product-service` cổng `8001`, xác thực JWT Admin).
-   - **Tài khoản & Phân quyền (Users):** Xem danh sách, tạo mới, cập nhật vai trò (`ADMIN`, `STAFF`, `CUSTOMER`), khóa/mở khóa và xoá tài khoản (kết nối `user-service` cổng `4005`).
-   - **Báo cáo & Doanh thu (Reports):** Xem KPI tổng quan, doanh thu theo tháng, trạng thái đơn hàng, top sản phẩm bán chạy và tỷ lệ phương thức thanh toán (kết nối `reporting-service` cổng `4006`).
-   - **Cài đặt hệ thống (Settings):** Cập nhật thông tin cửa hàng, phương thức thanh toán và đối tác vận chuyển (kết nối `system-config-service` cổng `4004`).
+Truy cập tại: **`http://localhost:5173`**
 
 ---
 
-# NgocAnh Auth — Centralized Authentication & Authorization Service
+## 5. Tài khoản mặc định & Luồng hoạt động chính
 
-A production-ready auth microservice built with **Node.js + TypeScript + Express + MongoDB + [Better Auth](https://www.better-auth.com)**.
+### Tài khoản Admin mặc định
+- **URL đăng nhập:** `/admin/login` (`http://localhost:5175/admin/login` trên Docker hoặc `http://localhost:5173/admin/login` trên Local)
+- **Email:** `admin@gmail.com`
+- **Mật khẩu:** `1234`
 
-- **RS256 stateless JWTs** — downstream services verify tokens via JWKS, no auth-service call per request
-- **Refresh-token rotation** with reuse detection (family revocation)
-- **RBAC** — `ADMIN | SELLER | CUSTOMER` roles with wildcard permissions
-- **M2M (service-to-service)** — OAuth2-style `client_credentials` grant
-- **Better Auth** as the credential authority: scrypt password hashing, password-reset & email-verification tokens
-- **Example downstream services** — `product-service` and `order-service` demonstrating stateless verification, RBAC and ownership checks
+### Luồng khách hàng (Storefront)
+1. **Đăng ký / Đăng nhập (`/register`, `/login`):** Gọi `auth-service` (`:4000`) cấp cặp RS256 Access Token (15 phút) + Refresh Token (7 ngày, tự động xoay vòng).
+2. **Tìm kiếm & Khám phá giày (`/home`, `/products`, `/detail/:id`):** Gọi `catalog_search_service` (`:8083`) hỗ trợ lọc theo từ khóa, danh mục, thương hiệu, size, màu sắc, khoảng giá, tồn kho; mặc định ưu tiên hiển thị theo `rankingScore,desc` (số sao + lượt đánh giá + lượt bán).
+3. **Giỏ hàng & Thanh toán COD (`/cart`, `/checkout`):**
+   - Quản lý giỏ hàng & đặt hàng COD qua `laravel-checkout-service` (`:8000`) với `Idempotency-Key`, tự động kiểm tra/trừ tồn kho và cập nhật `soldCount` sang `catalog_search_service`.
+   - Hiển thị đối tác vận chuyển và ngưỡng miễn phí vận chuyển đồng bộ trực tiếp từ cài đặt Admin (`system-config-service` `:4004`).
+4. **Hồ sơ, Avatar, Sổ địa chỉ & Gói VIP (`/profile`):** Kết nối `loyalty-service` (`:8002`); khi đổi ảnh đại diện trong hồ sơ sẽ đồng bộ hiển thị ngay lập tức lên thanh `NavBar`.
+5. **Theo dõi đơn hàng, Đánh giá & Hậu mãi (`/order`, `/rating`, `/after-sales`):** Xác nhận đã nhận hàng trên `order-services`, sau đó gửi đánh giá sản phẩm hoặc yêu cầu đổi/trả/hỗ trợ qua `after-sales-service` (`:8005`, tự đồng bộ lại `avgRating`/`reviewCount`/`rankingScore` sang `catalog_search_service`).
 
+### Luồng quản trị (Admin)
+- **Tổng quan & Báo cáo (`/admin`, `/admin/reports`):** Lấy dữ liệu thống kê từ `reporting-service` (`:4006`) và `user-service` (`:4005`).
+- **Quản lý sản phẩm (`/admin/products`):** CRUD sản phẩm, biến thể (SKU, size, màu, tồn kho), danh mục & thương hiệu trực tiếp trên `catalog_search_service` (`:8083`) có xác thực JWT Admin.
+- **Quản lý đơn hàng (`/admin/orders`):** Xem, tạo và cập nhật trạng thái đơn hàng qua `order-service` (`:4007`).
+- **Quản lý tài khoản (`/admin/users`):** Quản trị người dùng và phân quyền qua `user-service` (`:4005`) đồng bộ `auth-service` (`:4000`).
+- **Quản lý hậu mãi (`/admin/after-sales`):** Duyệt / từ chối / hoàn tất yêu cầu đổi trả và xem danh sách đánh giá qua `after-sales-service` (`:8005`).
+- **Cài đặt hệ thống (`/admin/settings`):** Bật/tắt đối tác vận chuyển, cấu hình phí ship & thông tin cửa hàng qua `system-config-service` (`:4004`) — thay đổi phản ánh trực tiếp lên trang thanh toán của khách.
+
+---
+
+## 6. Cấu trúc thư mục
+
+```text
+StepStyle/
+├── apps/
+│   └── stepstyle-app/                  # Frontend React + Vite + Tailwind (Storefront & Admin)
+├── docker/                             # Dockerfile cho Auth Service
+├── openapi/                            # OpenAPI spec cho Auth Service
+├── packages/
+│   ├── auth-types/                     # Shared RBAC constants & JWKS verifier
+│   └── auth-express/                   # Middleware xác thực cho Express
+├── services/
+│   ├── auth-services/                  # Auth Service (Bun + Express + Better Auth + MongoDB) :4000
+│   ├── user-services/
+│   │   ├── catalog_search_service/     # Spring Boot Catalog, Search & Ranking :8083
+│   │   ├── order-services/             # Laravel Cart & Checkout (COD) :8000
+│   │   ├── loyalty-services/           # FastAPI Profile, Avatar, Addresses & VIP :8002
+│   │   └── after-sales-service/        # Django DRF Reviews & Return/Exchange :8005
+│   └── admin-services/
+│       ├── system-config-service/      # FastAPI Store & Shipping Settings :4004
+│       ├── user-service/               # FastAPI User Management :4005
+│       ├── reporting-service/          # FastAPI Revenue & Analytics :4006
+│       ├── order-service/              # FastAPI Admin Order Management :4007
+│       └── product-service/            # FastAPI Legacy/Auxiliary Product Service :4008
+├── docker-compose.yml                  # Điều phối toàn bộ 14 containers
+└── README.md
 ```
-┌────────────┐  register/login/refresh   ┌──────────────────────┐
-│   Client   │ ────────────────────────▶ │     Auth Service     │  port 4000
-└────────────┘ ◀──── RS256 JWT pair ──── │  Express + Better Auth│
-                                          │  MongoDB (auth-db)   │
-                                                │  ▲
-                 GET /.well-known/jwks.json     │  │ client_credentials
-        ┌───────────────────────────────────────┘  └────────────┐
-        ▼  (public keys only)                                   │
-┌──────────────────┐   Bearer JWT    ┌──────────────────┐        │
-│ product-service  │ ◀─────────────  │  order-service   │ ───────┘
-│   port 4002      │                 │   port 4003      │ (M2M → product)
-│  product-db      │                 │    order-db      │
-└──────────────────┘                 └──────────────────┘
-```
-
-## Quick start
-
-### Prerequisites
-
-- [Bun](https://bun.sh) ≥ 1.1
-- MongoDB (or use Docker below)
-
-### Local (Bun)
-
-```bash
-bun install
-cp .env.example .env            # then edit values
-bun run dev                     # auth service → http://localhost:4000
-bun run dev:product             # product service → http://localhost:4002
-bun run dev:order               # order service   → http://localhost:4003
-```
-
-On first boot the service generates an RSA key pair at `./config/*.key` (git-ignored)
-and publishes it at `GET http://localhost:4000/.well-known/jwks.json`.
-
-Optional bootstrap admin (first boot only):
-
-```bash
-BOOTSTRAP_ADMIN_EMAIL=admin@example.com BOOTSTRAP_ADMIN_PASSWORD=AdminPass123! bun run dev
-```
-
-### Docker Compose
-
-```bash
-docker compose up --build
-```
-
-Runs `mongodb`, `mailpit` (SMTP UI on http://localhost:8025), `auth`, `product` and `order`.
-
-## Scripts
-
-| Command              | Description                              |
-| -------------------- | ---------------------------------------- |
-| `bun run dev`        | Auth service (watch mode)                |
-| `bun run dev:product`| Product service                          |
-| `bun run dev:order`  | Order service                            |
-| `bun test`           | Test suite (in-memory MongoDB)           |
-| `bun run typecheck`  | `tsc --noEmit` over the whole workspace  |
-
-## API
-
-Full specification: [`openapi/auth-api.openapi.yaml`](./openapi/auth-api.openapi.yaml).
-
-### Authentication (`/api/auth`)
-
-| Method | Path                 | Auth        | Description                                  |
-| ------ | -------------------- | ----------- | -------------------------------------------- |
-| POST   | `/register`          | public      | Register `CUSTOMER`/`SELLER` → JWT pair      |
-| POST   | `/login`             | public      | Email + password → JWT pair                  |
-| POST   | `/logout`            | Bearer      | Revoke access `jti` + refresh family         |
-| POST   | `/refresh`           | public      | Rotate refresh token (reuse detection)       |
-| GET    | `/me`                | Bearer      | Profile: role + permissions                  |
-| POST   | `/forgot-password`   | public      | Generic response + reset email               |
-| POST   | `/reset-password`    | public      | One-time token → new password                |
-| POST   | `/change-password`   | Bearer      | Verify current → set new password            |
-| POST   | `/verify-email`      | public      | Verify emailed token                         |
-| POST   | `/token`             | public      | `client_credentials` grant (M2M)             |
-
-### Users (`/api/users`) — RBAC protected
-
-| Method | Path          | Required permission | Notes                             |
-| ------ | ------------- | ------------------- | --------------------------------- |
-| GET    | `/`           | role `ADMIN`        | Paginated list                    |
-| POST   | `/`           | `user:create`       | Create with any role (incl. ADMIN)|
-| PATCH  | `/:id`        | `user:update`       | Role change revokes refresh tokens|
-| DELETE | `/:id`        | `user:delete`       | Cannot delete yourself            |
-
-### Service clients (`/api/services`) — ADMIN only
-
-| Method | Path              | Description                            |
-| ------ | ----------------- | -------------------------------------- |
-| GET    | `/`               | List clients (no secrets)              |
-| POST   | `/`               | Register → `clientSecret` shown **once**|
-| DELETE | `/:clientId`      | Revoke a client                        |
-
-### Discovery
-
-| Method | Path                     | Description                     |
-| ------ | ------------------------ | ------------------------------- |
-| GET    | `/health`                | Health check                    |
-| GET    | `/.well-known/jwks.json` | Public keys for JWT verification|
-
-## RBAC model
-
-| Permission        | ADMIN | SELLER | CUSTOMER |
-| ----------------- | :---: | :----: | :------: |
-| `*:*` (wildcard)  |  ✅   |   —    |    —     |
-| `product:read`    |  ✅   |   ✅   |    ✅    |
-| `product:create/update/delete` | ✅ | ✅  |    —     |
-| `order:create`    |  ✅   |   —    |    ✅    |
-| `order:read`      |  ✅   |   ✅   |    ✅    |
-| `order:update`    |  ✅   |   ✅   |    —     |
-| `user:*`          |  ✅   |   —    |    —     |
-
-Constants live in `packages/auth-types/src/constants.ts` (shared by every service).
-Registration only accepts `CUSTOMER`/`SELLER`; `ADMIN` is provisioned via
-`POST /api/users` or the bootstrap env vars.
-
-## Token model
-
-**Access token** (RS256, default 15 min) — verified statelessly everywhere:
-
-```json
-{
-  "sub": "65f1c2...",          // user id (or svc_… for M2M)
-  "iss": "auth.yourdomain.com",
-  "aud": "api.yourdomain.com",
-  "jti": "uuid",
-  "type": "user",              // or "service"
-  "role": "SELLER",
-  "permissions": ["product:*", "order:read", "order:update"],
-  "emailVerified": true
-}
-```
-
-No PII (email/name) is embedded. `iat`/`exp` handled by the JWT library.
-
-**Refresh token** — opaque `rt_…`, stored **SHA-256 hashed** with a family id.
-Single use: reuse revokes the whole family. Rotation on every `/refresh`.
-
-**Revocation** — logout writes the access-token `jti` to a TTL denylist consulted
-by the auth service itself; downstream services stay stateless (an optional
-`checkRevocation` hook exists in `@ngocanh-auth/auth-express`).
-
-## Integrating a downstream service
-
-```ts
-import { configureAuth, authenticate, authorizePermission } from "@ngocanh-auth/auth-express";
-
-await configureAuth({
-  jwksUrl: "http://auth:4000/.well-known/jwks.json",
-  issuer: "auth.yourdomain.com",
-  audience: "api.yourdomain.com",
-}); // fetches + caches the JWKS at startup (fail-fast)
-
-app.get("/api/products", authenticate(), authorizePermission("product:read"), handler);
-```
-
-`authenticate()` verifies signature (`RS256` only), `exp`, `iss`, `aud` and
-attaches `req.principal`:
-
-```ts
-// user principal
-{ type: "user", userId, role, permissions, emailVerified }
-// service principal (M2M)
-{ type: "service", clientId, permissions }
-```
-
-Ownership checks stay in the service (e.g. `product.ownerId === principal.userId`,
-with `ADMIN` passing via its `*:*` role).
-
-## Service-to-service (M2M)
-
-```bash
-# 1. Admin registers a client (secret returned once)
-curl -X POST http://localhost:4000/api/services \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -d '{"name":"order-service","scopes":["product:read","order:read"]}'
-
-# 2. Exchange credentials for a token
-curl -X POST http://localhost:4000/api/auth/token \
-  -H "Content-Type: application/json" \
-  -d '{"grant_type":"client_credentials","client_id":"svc_…","client_secret":"cs_…"}'
-
-# 3. Call downstream APIs with the service JWT (type: "service", no role)
-```
-
-Secrets are hashed with Better Auth's scrypt (`better-auth/crypto`); scope
-escalation is rejected (`403 INVALID_SCOPE`); revoked clients get `401 INVALID_CLIENT`.
-
-The `order-service` demonstrates the flow when `PRODUCT_SERVICE_URL`,
-`AUTH_SERVICE_URL`, `PRODUCT_SERVICE_CLIENT_ID` and `PRODUCT_SERVICE_CLIENT_SECRET`
-are configured — otherwise it runs in local demo mode (price supplied in the request).
-
-## Email flows
-
-`MAIL_TRANSPORT=memory` (or `NODE_ENV=test`) captures mail into an in-memory
-outbox instead of sending. In Docker, SMTP points at **Mailpit**
-(UI: http://localhost:8025).
-
-- **Verification** — sent on signup (`emailVerification.sendOnSignUp`), link
-  `${FRONTEND_URL}/verify-email?token=…`
-- **Password reset** — link `${FRONTEND_URL}/reset-password?token=…`, 1-hour TTL,
-  single use; all refresh tokens revoked afterwards
-- **Password changed** — notification after reset/change
-
-## Configuration
-
-All variables are documented in [`.env.example`](./.env.example). Highlights:
-
-| Variable | Default | Notes |
-| -------- | ------- | ----- |
-| `PORT` | `4000` | Auth service port |
-| `BETTER_AUTH_SECRET` | — | **≥ 32 chars**, required |
-| `JWT_ISSUER` / `JWT_AUDIENCE` | `auth.yourdomain.com` / `api.yourdomain.com` | Must match downstream config |
-| `ACCESS_TOKEN_EXPIRES_IN` | `15m` | Also exposed as `expiresIn` in responses |
-| `REFRESH_TOKEN_EXPIRES_IN` | `7d` | Refresh family TTL |
-| `RATE_LIMIT_ENABLED` | `true` | Tests set `false` |
-| `BOOTSTRAP_ADMIN_EMAIL/PASSWORD` | — | First-boot admin only |
-
-## Testing
-
-```bash
-bun test          # 82 tests across 4 files
-bun run typecheck
-```
-
-- `tests/auth-flow.test.ts` — registration, login, `/me`, refresh rotation &
-  reuse detection, logout revocation, forgot/reset/change password, email
-  verification, hashed storage, no leftover sessions
-- `tests/rbac.test.ts` — wildcard evaluation, user-management RBAC,
-  role-change revoking refresh tokens, self-delete protection, service-client RBAC
-- `tests/downstream.test.ts` — JWKS publication & foreign-key/expired/tampered
-  token rejection, product & order RBAC + ownership, full M2M grant flow
-
-The suite boots everything in-process against `mongodb-memory-server`; env is
-preloaded via `bunfig.toml` (`tests/helpers/env.ts`).
-
-## Project structure
-
-```
-openapi/                  OpenAPI 3.1 specification
-docker/                   Multi-stage Dockerfile
-packages/
-  auth-types/             Shared types, RBAC constants, JwksVerifier
-  auth-express/           Downstream authenticate()/authorize* middlewares
-services/
-  product-service/        Example: stateless verification + ownership
-  order-service/          Example: RBAC + M2M call to product-service
-src/
-  config/                 Env config + runtime assertions
-  infrastructure/         database, jwt (RS256/JWKS), email, events, logger
-  lib/auth.ts             Better Auth instance (hashing, reset, verify)
-  middleware/             authenticate, rate-limit, error-handler
-  modules/
-    auth/                 register/login/refresh/password flows, M2M grants
-    users/                user CRUD + repository (users_extended roles)
-    authorization/        RBAC evaluation + route middlewares
-  app.ts  server.ts       Express app / bootstrap
-tests/                    bun test suites + harness
-```
-
-## Security notes
-
-- Passwords hashed by **Better Auth** (scrypt, per-user salt); never logged or returned
-- Refresh tokens and M2M secrets stored **hashed** (SHA-256 / scrypt)
-- RSA private key excluded from git (`config/*.key`); supply `JWT_PRIVATE_KEY` in production
-- Uniform responses hide account existence (login, forgot-password)
-- Rate limits on auth endpoints (`RATE_LIMIT_MAX`, per-route stricter limits)
-- Helmet, CORS allow-list, body-size limits
-- Errors: 4xx messages are safe; 5xx messages are masked in production

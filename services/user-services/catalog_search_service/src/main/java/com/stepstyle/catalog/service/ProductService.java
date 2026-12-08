@@ -104,12 +104,11 @@ public class ProductService {
             product.addVariant(variant);
         }
 
-        Product savedProduct = productRepository.save(product);
-
         double initialRanking = rankingService.calculateRankingScore(0.0, 0L, 0L);
-        ProductMetrics metrics = new ProductMetrics(savedProduct, 0.0, 0L, 0L, initialRanking);
-        savedProduct.setMetrics(metrics);
-        productMetricsRepository.save(metrics);
+        ProductMetrics metrics = new ProductMetrics(product, 0.0, 0L, 0L, initialRanking);
+        product.setMetrics(metrics);
+
+        Product savedProduct = productRepository.saveAndFlush(product);
 
         return mapToProductResponse(savedProduct);
     }
@@ -373,9 +372,11 @@ public class ProductService {
     }
 
     private String toSlug(String input) {
-        String nowhitespace = WHITESPACE.matcher(input).replaceAll("-");
+        String replaced = input.replace("đ", "d").replace("Đ", "D");
+        String nowhitespace = WHITESPACE.matcher(replaced).replaceAll("-");
         String normalized = Normalizer.normalize(nowhitespace, Normalizer.Form.NFD);
         String slug = NON_LATIN.matcher(normalized).replaceAll("");
-        return slug.toLowerCase(Locale.ENGLISH).replaceAll("-+", "-").replaceAll("^-|-$", "");
+        slug = slug.toLowerCase(Locale.ENGLISH).replaceAll("-+", "-").replaceAll("^-|-$", "");
+        return slug.isBlank() ? "product-" + UUID.randomUUID().toString().substring(0, 8) : slug;
     }
 }

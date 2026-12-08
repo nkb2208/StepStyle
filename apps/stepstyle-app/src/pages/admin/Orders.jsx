@@ -84,7 +84,7 @@ export default function Orders() {
   useEffect(() =>{
     const loadCustomers = async ()=>{
       try {
-        const data = await getUsers({ page: 1, page_size: 1000 });
+        const data = await getUsers({ page: 1, page_size: 100 });
         const list = data?.items || (Array.isArray(data) ? data : []);
         const onlyCustomers = list.filter(u => String(u.vai_tro || u.role || 'CUSTOMER').toUpperCase() === 'CUSTOMER');
         setCustomers(onlyCustomers);

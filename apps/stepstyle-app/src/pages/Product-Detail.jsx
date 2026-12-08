@@ -179,16 +179,25 @@ function ProDuctDetail() {
                 setFetching(true);
                 setNotFound(false);
 
-                const allProducts = await getPublicProducts();
-                let current = null;
-
-                if (id) {
-                    current = await getPublicProductById(id);
-                } else if (allProducts.length > 0) {
-                    current = allProducts[0];
+                let targetId = id;
+                if (!targetId) {
+                    const topPage = await searchCatalogProducts({
+                        page: 0,
+                        sizePerPage: 1,
+                        sortBy: "rankingScore,desc",
+                    });
+                    targetId = topPage.content?.[0]?.id;
                 }
 
-                current = await getCatalogProductById(targetId);
+                if (!targetId) {
+                    if (active) {
+                        setNotFound(true);
+                        setProduct(null);
+                    }
+                    return;
+                }
+
+                const current = await getCatalogProductById(targetId);
                 if (!active) return;
 
                 if (!current) {

@@ -1,11 +1,12 @@
 package com.stepstyle.catalog.entity;
 
 import jakarta.persistence.*;
+import org.springframework.data.domain.Persistable;
 import java.util.Objects;
 
 @Entity
 @Table(name = "product_metrics")
-public class ProductMetrics {
+public class ProductMetrics implements Persistable<Long> {
 
     @Id
     @Column(name = "product_id")
@@ -28,6 +29,9 @@ public class ProductMetrics {
     @Column(name = "ranking_score", nullable = false)
     private Double rankingScore = 0.0;
 
+    @Transient
+    private boolean isNew = true;
+
     public ProductMetrics() {
     }
 
@@ -40,6 +44,22 @@ public class ProductMetrics {
         this.reviewCount = reviewCount != null ? reviewCount : 0L;
         this.soldCount = soldCount != null ? soldCount : 0L;
         this.rankingScore = rankingScore != null ? rankingScore : 0.0;
+    }
+
+    @Override
+    public Long getId() {
+        return productId;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markNotNew() {
+        this.isNew = false;
     }
 
     public Long getProductId() {

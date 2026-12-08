@@ -12,6 +12,23 @@ import {
 import AddressBook from "../components/profile/AddressBook";
 import VipPanel from "../components/profile/VipPanel";
 
+const syncStoredUserProfile = (profileData) => {
+    if (!profileData) return;
+    try {
+        const raw = localStorage.getItem("user");
+        const prev = raw ? JSON.parse(raw) : {};
+        const next = {
+            ...prev,
+            avatar_url: profileData.avatar_url ?? null,
+            ...(profileData.ho_ten ? { ho_ten: profileData.ho_ten, name: profileData.ho_ten } : {}),
+        };
+        localStorage.setItem("user", JSON.stringify(next));
+        window.dispatchEvent(new CustomEvent("user-avatar-updated", { detail: next }));
+    } catch {
+        // Ignore storage errors
+    }
+};
+
 function Profile(){
     const navigate = useNavigate();
     const fileRef = useRef(null);
@@ -40,6 +57,7 @@ function Profile(){
                 setProfile(p);
                 setMembership(m);
                 setForm({ ho_ten: p.ho_ten || "", so_dien_thoai: p.so_dien_thoai || "" });
+                syncStoredUserProfile(p);
             })
             .catch(handleError)
             .finally(() => setLoading(false));
@@ -51,7 +69,9 @@ function Profile(){
         const payload = { ho_ten: form.ho_ten.trim() };
         if (form.so_dien_thoai.trim()) payload.so_dien_thoai = form.so_dien_thoai.trim();
         try {
-            setProfile(await updateProfile(payload));
+            const updated = await updateProfile(payload);
+            setProfile(updated);
+            syncStoredUserProfile(updated);
             setMessage("Đã lưu thay đổi");
         } catch (err) {
             handleError(err);
@@ -66,7 +86,9 @@ function Profile(){
             return;
         }
         try {
-            setProfile(await uploadAvatar(file));
+            const updated = await uploadAvatar(file);
+            setProfile(updated);
+            syncStoredUserProfile(updated);
             setMessage("Đã đổi ảnh đại diện");
         } catch (err) {
             handleError(err);

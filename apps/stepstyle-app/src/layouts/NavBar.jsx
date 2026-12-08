@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { clearAfterSalesContext } from '../services/afterSalesService';
 import { getPublicSettings } from '../services/storefrontSettingsService';
+import { avatarSrc, getProfile } from '../services/loyaltyService';
 
 const readAuthState = () => {
     const token = localStorage.getItem('token');
@@ -27,6 +28,46 @@ function NavBar(){
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [authState, setAuthState] = useState(readAuthState);
     const [freeShipThreshold, setFreeShipThreshold] = useState(null);
+    const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+    const [prevAvatarUrl, setPrevAvatarUrl] = useState('');
+
+    useEffect(() => {
+        const handleUserUpdate = () => {
+            setAuthState(readAuthState());
+        };
+        window.addEventListener('user-avatar-updated', handleUserUpdate);
+        window.addEventListener('storage', handleUserUpdate);
+        return () => {
+            window.removeEventListener('user-avatar-updated', handleUserUpdate);
+            window.removeEventListener('storage', handleUserUpdate);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!authState.isLoggedIn || authState.user?.avatar_url !== undefined) return;
+        let active = true;
+        getProfile()
+            .then((profile) => {
+                if (!active || !profile) return;
+                try {
+                    const raw = localStorage.getItem('user');
+                    const prev = raw ? JSON.parse(raw) : {};
+                    const next = {
+                        ...prev,
+                        avatar_url: profile.avatar_url ?? null,
+                        ...(profile.ho_ten ? { ho_ten: profile.ho_ten, name: profile.ho_ten } : {}),
+                    };
+                    localStorage.setItem('user', JSON.stringify(next));
+                    setAuthState({ isLoggedIn: true, user: next });
+                } catch {
+                    // Ignore storage errors
+                }
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, [authState.isLoggedIn, authState.user?.avatar_url]);
 
     useEffect(() => {
         let active = true;
@@ -86,6 +127,12 @@ function NavBar(){
         authState.user?.email?.split('@')[0] ||
         'Tài khoản';
     const avatarLetter = displayName.charAt(0).toUpperCase();
+    const avatarUrl = avatarSrc(authState.user?.avatar_url);
+
+    if (avatarUrl !== prevAvatarUrl) {
+        setPrevAvatarUrl(avatarUrl);
+        setAvatarLoadFailed(false);
+    }
 
     return(
         <header ref={dropdownRef} className='border-b border-gray-300 bg-white sticky top-0 z-40'>
@@ -147,8 +194,17 @@ function NavBar(){
                     ) : (
                         <div className='hidden md:block relative'>
                             <button onClick={handleDropDownMenu} className='flex items-center gap-2 cursor-pointer py-1 px-1.5 rounded-xl hover:bg-gray-50'>
-                                <div className='font-bold text-orange-400 flex items-center justify-center w-8 h-8 rounded-full bg-orange-100 shrink-0'>
-                                    {avatarLetter}
+                                <div className='font-bold text-orange-400 flex items-center justify-center w-8 h-8 rounded-full bg-orange-100 shrink-0 overflow-hidden'>
+                                    {avatarUrl && !avatarLoadFailed ? (
+                                        <img
+                                            src={avatarUrl}
+                                            alt={displayName}
+                                            onError={() => setAvatarLoadFailed(true)}
+                                            className='w-full h-full object-cover'
+                                        />
+                                    ) : (
+                                        avatarLetter
+                                    )}
                                 </div>
 
                                 <p className='max-w-[140px] truncate text-sm font-medium'>{displayName}</p>
@@ -262,8 +318,17 @@ function NavBar(){
                         ) : (
                             <div className="space-y-1">
                                 <div className="flex items-center gap-2.5 px-3 py-2 bg-gray-50 rounded-xl mb-2">
-                                    <div className='font-bold text-orange-500 flex items-center justify-center w-8 h-8 rounded-full bg-orange-100 shrink-0'>
-                                        {avatarLetter}
+                                    <div className='font-bold text-orange-500 flex items-center justify-center w-8 h-8 rounded-full bg-orange-100 shrink-0 overflow-hidden'>
+                                        {avatarUrl && !avatarLoadFailed ? (
+                                            <img
+                                                src={avatarUrl}
+                                                alt={displayName}
+                                                onError={() => setAvatarLoadFailed(true)}
+                                                className='w-full h-full object-cover'
+                                            />
+                                        ) : (
+                                            avatarLetter
+                                        )}
                                     </div>
                                     <div className="min-w-0">
                                         <p className="text-sm font-bold text-gray-900 truncate">{displayName}</p>
