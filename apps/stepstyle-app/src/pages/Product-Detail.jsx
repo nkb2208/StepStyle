@@ -188,7 +188,7 @@ function ProDuctDetail() {
                     current = allProducts[0];
                 }
 
-                const current = await getCatalogProductById(targetId);
+                current = await getCatalogProductById(targetId);
                 if (!active) return;
 
                 if (!current) {

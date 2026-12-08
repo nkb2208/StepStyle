@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import NavBar from '../layouts/NavBar';
 import Footer from '../layouts/Footer';
@@ -16,21 +16,61 @@ const PAGE_SIZE = 12;
 function ProductPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Đọc bộ lọc ban đầu từ URL (hỗ trợ cả ?category= cũ và ?categoryId= mới)
-  const [keywordInput, setKeywordInput] = useState(() => searchParams.get('keyword') || '');
-  const [debouncedKeyword, setDebouncedKeyword] = useState(() => searchParams.get('keyword') || '');
-  const [selectedCategory, setSelectedCategory] = useState(
-    () => searchParams.get('categoryId') || searchParams.get('category') || 'all'
-  );
-  const [selectedBrand, setSelectedBrand] = useState(() => searchParams.get('brandId') || 'all');
-  const [selectedSize, setSelectedSize] = useState(() => searchParams.get('size') || '');
-  const [selectedColor, setSelectedColor] = useState(() => searchParams.get('color') || '');
-  const [minPrice, setMinPrice] = useState(() => searchParams.get('minPrice') || '');
-  const [maxPrice, setMaxPrice] = useState(() => searchParams.get('maxPrice') || '');
-  const [inStockOnly, setInStockOnly] = useState(() => searchParams.get('inStockOnly') === 'true');
-  const [sortBy, setSortBy] = useState(() => searchParams.get('sortBy') || 'rankingScore,desc');
-  const [page, setPage] = useState(() => Math.max(0, Number(searchParams.get('page') || 0)));
+  // Đọc bộ lọc trực tiếp từ URL (hỗ trợ cả ?category= cũ và ?categoryId= mới)
+  const debouncedKeyword = searchParams.get('keyword') || '';
+  const selectedCategory = searchParams.get('categoryId') || searchParams.get('category') || 'all';
+  const selectedBrand = searchParams.get('brandId') || 'all';
+  const selectedSize = searchParams.get('size') || '';
+  const selectedColor = searchParams.get('color') || '';
+  const minPrice = searchParams.get('minPrice') || '';
+  const maxPrice = searchParams.get('maxPrice') || '';
+  const inStockOnly = searchParams.get('inStockOnly') === 'true';
+  const sortBy = searchParams.get('sortBy') || 'rankingScore,desc';
+  const page = Math.max(0, Number(searchParams.get('page') || 0));
+
+  const [keywordInput, setKeywordInput] = useState(debouncedKeyword);
+  const [prevUrlKeyword, setPrevUrlKeyword] = useState(debouncedKeyword);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  if (debouncedKeyword !== prevUrlKeyword) {
+    setPrevUrlKeyword(debouncedKeyword);
+    setKeywordInput(debouncedKeyword);
+  }
+
+  const updateParams = useCallback(
+    (updates, { resetPage = true } = {}) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('category');
+
+          for (const [key, value] of Object.entries(updates)) {
+            if (
+              value === '' ||
+              value === null ||
+              value === undefined ||
+              value === false ||
+              (key === 'categoryId' && value === 'all') ||
+              (key === 'brandId' && value === 'all') ||
+              (key === 'sortBy' && value === 'rankingScore,desc') ||
+              (key === 'page' && Number(value) <= 0)
+            ) {
+              next.delete(key);
+            } else {
+              next.set(key, String(value));
+            }
+          }
+
+          if (resetPage && !('page' in updates)) {
+            next.delete('page');
+          }
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
 
   const [facets, setFacets] = useState({
     brands: [],
@@ -69,60 +109,15 @@ function ProductPage() {
     };
   }, []);
 
-  // Đồng bộ nếu người dùng bấm link danh mục từ Header / Footer / HomePage
-  useEffect(() => {
-    const urlCat = searchParams.get('categoryId') || searchParams.get('category') || 'all';
-    const urlBrand = searchParams.get('brandId') || 'all';
-    const urlKeyword = searchParams.get('keyword') || '';
-    const urlSort = searchParams.get('sortBy') || 'rankingScore,desc';
-
-    if (urlCat !== selectedCategory) setSelectedCategory(urlCat);
-    if (urlBrand !== selectedBrand) setSelectedBrand(urlBrand);
-    if (urlSort !== sortBy) setSortBy(urlSort);
-    if (urlKeyword !== keywordInput && urlKeyword !== debouncedKeyword) {
-      setKeywordInput(urlKeyword);
-      setDebouncedKeyword(urlKeyword);
-    }
-  }, [searchParams]);
-
   // Debounce từ khóa tìm kiếm 300ms để giảm request dư thừa
   useEffect(() => {
+    const trimmed = keywordInput.trim();
+    if (trimmed === debouncedKeyword) return undefined;
     const timer = setTimeout(() => {
-      setDebouncedKeyword(keywordInput.trim());
-      setPage(0);
+      updateParams({ keyword: trimmed });
     }, 300);
     return () => clearTimeout(timer);
-  }, [keywordInput]);
-
-  // Đồng bộ bộ lọc lên URL query string
-  useEffect(() => {
-    const next = new URLSearchParams();
-    if (debouncedKeyword) next.set('keyword', debouncedKeyword);
-    if (selectedCategory !== 'all') next.set('categoryId', String(selectedCategory));
-    if (selectedBrand !== 'all') next.set('brandId', String(selectedBrand));
-    if (selectedSize) next.set('size', selectedSize);
-    if (selectedColor) next.set('color', selectedColor);
-    if (minPrice !== '') next.set('minPrice', String(minPrice));
-    if (maxPrice !== '') next.set('maxPrice', String(maxPrice));
-    if (inStockOnly) next.set('inStockOnly', 'true');
-    if (sortBy && sortBy !== 'rankingScore,desc') next.set('sortBy', sortBy);
-    if (page > 0) next.set('page', String(page));
-
-    if (next.toString() !== searchParams.toString()) {
-      setSearchParams(next, { replace: true });
-    }
-  }, [
-    debouncedKeyword,
-    selectedCategory,
-    selectedBrand,
-    selectedSize,
-    selectedColor,
-    minPrice,
-    maxPrice,
-    inStockOnly,
-    sortBy,
-    page,
-  ]);
+  }, [keywordInput, debouncedKeyword, updateParams]);
 
   // Gọi trực tiếp GET /api/v1/products/search trên catalog_search_service
   useEffect(() => {
@@ -174,16 +169,7 @@ function ProductPage() {
 
   const handleResetFilters = () => {
     setKeywordInput('');
-    setDebouncedKeyword('');
-    setSelectedCategory('all');
-    setSelectedBrand('all');
-    setSelectedSize('');
-    setSelectedColor('');
-    setMinPrice('');
-    setMaxPrice('');
-    setInStockOnly(false);
-    setSortBy('rankingScore,desc');
-    setPage(0);
+    setSearchParams(new URLSearchParams(), { replace: true });
   };
 
   const activeFilterChips = useMemo(() => {
@@ -194,8 +180,7 @@ function ProductPage() {
         label: `Từ khóa: "${debouncedKeyword}"`,
         onRemove: () => {
           setKeywordInput('');
-          setDebouncedKeyword('');
-          setPage(0);
+          updateParams({ keyword: '' });
         },
       });
     }
@@ -206,10 +191,7 @@ function ProductPage() {
       chips.push({
         key: 'category',
         label: `Danh mục: ${catName}`,
-        onRemove: () => {
-          setSelectedCategory('all');
-          setPage(0);
-        },
+        onRemove: () => updateParams({ categoryId: 'all' }),
       });
     }
     if (selectedBrand !== 'all') {
@@ -219,30 +201,21 @@ function ProductPage() {
       chips.push({
         key: 'brand',
         label: `Hãng: ${brandName}`,
-        onRemove: () => {
-          setSelectedBrand('all');
-          setPage(0);
-        },
+        onRemove: () => updateParams({ brandId: 'all' }),
       });
     }
     if (selectedSize) {
       chips.push({
         key: 'size',
         label: `Size ${selectedSize}`,
-        onRemove: () => {
-          setSelectedSize('');
-          setPage(0);
-        },
+        onRemove: () => updateParams({ size: '' }),
       });
     }
     if (selectedColor) {
       chips.push({
         key: 'color',
         label: `Màu: ${selectedColor}`,
-        onRemove: () => {
-          setSelectedColor('');
-          setPage(0);
-        },
+        onRemove: () => updateParams({ color: '' }),
       });
     }
     if (minPrice !== '' || maxPrice !== '') {
@@ -251,21 +224,14 @@ function ProductPage() {
       chips.push({
         key: 'price',
         label: `Giá: ${minText} – ${maxText}`,
-        onRemove: () => {
-          setMinPrice('');
-          setMaxPrice('');
-          setPage(0);
-        },
+        onRemove: () => updateParams({ minPrice: '', maxPrice: '' }),
       });
     }
     if (inStockOnly) {
       chips.push({
         key: 'inStock',
         label: 'Chỉ sản phẩm còn hàng',
-        onRemove: () => {
-          setInStockOnly(false);
-          setPage(0);
-        },
+        onRemove: () => updateParams({ inStockOnly: false }),
       });
     }
     return chips;
@@ -280,6 +246,7 @@ function ProductPage() {
     inStockOnly,
     facets.categories,
     facets.brands,
+    updateParams,
   ]);
 
   const selectedCategoryName =
@@ -346,10 +313,7 @@ function ProductPage() {
                 <div className='mt-2 flex flex-wrap lg:flex-col gap-1.5'>
                   <button
                     type='button'
-                    onClick={() => {
-                      setSelectedCategory('all');
-                      setPage(0);
-                    }}
+                    onClick={() => updateParams({ categoryId: 'all' })}
                     className={`px-3 py-2 text-sm font-semibold rounded-xl text-left transition cursor-pointer ${
                       selectedCategory === 'all'
                         ? 'bg-orange-400 text-white'
@@ -364,10 +328,7 @@ function ProductPage() {
                       <button
                         key={cat.id}
                         type='button'
-                        onClick={() => {
-                          setSelectedCategory(String(cat.id));
-                          setPage(0);
-                        }}
+                        onClick={() => updateParams({ categoryId: String(cat.id) })}
                         className={`px-3 py-2 text-sm font-semibold rounded-xl text-left transition cursor-pointer ${
                           active
                             ? 'bg-orange-400 text-white'
@@ -390,10 +351,7 @@ function ProductPage() {
                   <div className='mt-2 flex flex-wrap gap-1.5'>
                     <button
                       type='button'
-                      onClick={() => {
-                        setSelectedBrand('all');
-                        setPage(0);
-                      }}
+                      onClick={() => updateParams({ brandId: 'all' })}
                       className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition cursor-pointer ${
                         selectedBrand === 'all'
                           ? 'bg-orange-400 border-orange-400 text-white'
@@ -408,10 +366,7 @@ function ProductPage() {
                         <button
                           key={brand.id}
                           type='button'
-                          onClick={() => {
-                            setSelectedBrand(active ? 'all' : String(brand.id));
-                            setPage(0);
-                          }}
+                          onClick={() => updateParams({ brandId: active ? 'all' : String(brand.id) })}
                           className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition cursor-pointer ${
                             active
                               ? 'bg-orange-400 border-orange-400 text-white'
@@ -439,10 +394,7 @@ function ProductPage() {
                         <button
                           key={sizeVal}
                           type='button'
-                          onClick={() => {
-                            setSelectedSize(active ? '' : sizeVal);
-                            setPage(0);
-                          }}
+                          onClick={() => updateParams({ size: active ? '' : sizeVal })}
                           className={`py-1.5 text-xs font-bold rounded-lg border transition cursor-pointer ${
                             active
                               ? 'bg-orange-400 border-orange-400 text-white'
@@ -468,10 +420,7 @@ function ProductPage() {
                         <button
                           key={colorVal}
                           type='button'
-                          onClick={() => {
-                            setSelectedColor(active ? '' : colorVal);
-                            setPage(0);
-                          }}
+                          onClick={() => updateParams({ color: active ? '' : colorVal })}
                           className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition cursor-pointer ${
                             active
                               ? 'bg-orange-400 border-orange-400 text-white'
@@ -496,11 +445,7 @@ function ProductPage() {
                       <button
                         key={preset.key}
                         type='button'
-                        onClick={() => {
-                          setMinPrice(preset.min);
-                          setMaxPrice(preset.max);
-                          setPage(0);
-                        }}
+                        onClick={() => updateParams({ minPrice: preset.min, maxPrice: preset.max })}
                         className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition cursor-pointer ${
                           active
                             ? 'bg-orange-400 border-orange-400 text-white'
@@ -519,10 +464,7 @@ function ProductPage() {
                     min={0}
                     step={100000}
                     value={minPrice}
-                    onChange={(e) => {
-                      setMinPrice(e.target.value);
-                      setPage(0);
-                    }}
+                    onChange={(e) => updateParams({ minPrice: e.target.value })}
                     placeholder='Từ (đ)'
                     className='w-full px-2.5 py-1.5 text-xs border border-gray-200 rounded-lg outline-none focus:border-orange-400'
                   />
@@ -531,10 +473,7 @@ function ProductPage() {
                     min={0}
                     step={100000}
                     value={maxPrice}
-                    onChange={(e) => {
-                      setMaxPrice(e.target.value);
-                      setPage(0);
-                    }}
+                    onChange={(e) => updateParams({ maxPrice: e.target.value })}
                     placeholder='Đến (đ)'
                     className='w-full px-2.5 py-1.5 text-xs border border-gray-200 rounded-lg outline-none focus:border-orange-400'
                   />
@@ -547,10 +486,7 @@ function ProductPage() {
                   <input
                     type='checkbox'
                     checked={inStockOnly}
-                    onChange={(e) => {
-                      setInStockOnly(e.target.checked);
-                      setPage(0);
-                    }}
+                    onChange={(e) => updateParams({ inStockOnly: e.target.checked })}
                     className='w-4 h-4 accent-orange-500 rounded cursor-pointer'
                   />
                   <span className='text-sm font-semibold text-gray-700'>
@@ -594,8 +530,7 @@ function ProductPage() {
                       type='button'
                       onClick={() => {
                         setKeywordInput('');
-                        setDebouncedKeyword('');
-                        setPage(0);
+                        updateParams({ keyword: '' });
                       }}
                       aria-label='Xóa từ khóa'
                       className='absolute right-3 text-gray-400 hover:text-gray-700 text-sm font-bold cursor-pointer'
@@ -609,10 +544,7 @@ function ProductPage() {
               <div className='w-full sm:w-64 shrink-0'>
                 <select
                   value={sortBy}
-                  onChange={(e) => {
-                    setSortBy(e.target.value);
-                    setPage(0);
-                  }}
+                  onChange={(e) => updateParams({ sortBy: e.target.value })}
                   className='bg-white rounded-xl border border-orange-400 px-3 py-2.5 text-sm font-semibold text-gray-800 w-full outline-none cursor-pointer'
                 >
                   {CATALOG_SORT_OPTIONS.map((opt) => (
@@ -682,7 +614,7 @@ function ProductPage() {
                 <button
                   type='button'
                   disabled={page <= 0}
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  onClick={() => updateParams({ page: Math.max(0, page - 1) }, { resetPage: false })}
                   className='px-4 py-2 rounded-xl bg-white border border-gray-200 text-sm font-semibold text-gray-700 hover:border-orange-400 disabled:opacity-40 cursor-pointer'
                 >
                   ← Trước
@@ -693,7 +625,7 @@ function ProductPage() {
                 <button
                   type='button'
                   disabled={searchResult.last}
-                  onClick={() => setPage((p) => p + 1)}
+                  onClick={() => updateParams({ page: page + 1 }, { resetPage: false })}
                   className='px-4 py-2 rounded-xl bg-white border border-gray-200 text-sm font-semibold text-gray-700 hover:border-orange-400 disabled:opacity-40 cursor-pointer'
                 >
                   Sau →
