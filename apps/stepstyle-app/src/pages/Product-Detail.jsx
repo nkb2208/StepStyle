@@ -8,11 +8,10 @@ import ConfirmModal from "../components/aftersales/ConfirmModal";
 import { isCustomerLoggedIn, quickAddToCart, showToast } from "../utils/cartHelper";
 import { getMyOrders } from "../services/orderApiService";
 import {
-    getPublicProductById,
-    getPublicProducts,
-    getEffectivePrice,
-    FALLBACK_PRODUCT_IMAGE,
-} from "../services/storefrontProductService";
+    FALLBACK_SHOE_IMAGE,
+    getCatalogProductById,
+    searchCatalogProducts,
+} from "../services/catalogService";
 import {
     afterSalesErrorMessage,
     deleteReview,
@@ -103,10 +102,10 @@ function ProDuctDetail() {
     }, []);
 
     useEffect(() => {
-        if (product?.ma_san_pham) {
-            loadProductReviews(product.ma_san_pham, reviewStarFilter);
+        if (product?.id) {
+            loadProductReviews(product.id, reviewStarFilter);
         }
-    }, [product?.ma_san_pham, reviewStarFilter, loadProductReviews]);
+    }, [product?.id, reviewStarFilter, loadProductReviews]);
 
     const visibleReviews = useMemo(() => {
         const q = reviewSearch.trim().toLowerCase();
@@ -141,7 +140,7 @@ function ProDuctDetail() {
             );
             setEditingReviewId(null);
             showToast("Đã cập nhật đánh giá thành công");
-            await loadProductReviews(product.ma_san_pham, reviewStarFilter);
+            await loadProductReviews(product.id, reviewStarFilter);
         } catch (err) {
             showToast(afterSalesErrorMessage(err).split("\n")[0], "error");
         } finally {
@@ -162,7 +161,7 @@ function ProDuctDetail() {
             await deleteReview(reviewId, currentUserId);
             if (editingReviewId === reviewId) setEditingReviewId(null);
             showToast("Đã xóa đánh giá");
-            await loadProductReviews(product.ma_san_pham, reviewStarFilter);
+            await loadProductReviews(product.id, reviewStarFilter);
         } catch (err) {
             showToast(afterSalesErrorMessage(err).split("\n")[0], "error");
         } finally {
@@ -180,15 +179,25 @@ function ProDuctDetail() {
                 setFetching(true);
                 setNotFound(false);
 
-                const allProducts = await getPublicProducts();
-                let current = null;
-
-                if (id) {
-                    current = await getPublicProductById(id);
-                } else if (allProducts.length > 0) {
-                    current = allProducts[0];
+                let targetId = id;
+                if (!targetId) {
+                    const topPage = await searchCatalogProducts({
+                        page: 0,
+                        sizePerPage: 1,
+                        sortBy: "rankingScore,desc",
+                    });
+                    targetId = topPage.content?.[0]?.id;
                 }
 
+                if (!targetId) {
+                    if (active) {
+                        setNotFound(true);
+                        setProduct(null);
+                    }
+                    return;
+                }
+
+                const current = await getCatalogProductById(targetId);
                 if (!active) return;
 
                 if (!current) {
@@ -200,18 +209,32 @@ function ProDuctDetail() {
                 setProduct(current);
                 setQuantity(1);
 
-                const variants = current.danh_sach_bien_the || [];
-                const firstAvail = variants.find((v) => Number(v.so_luong_kho) > 0) || variants[0];
-                setSelectedColor(firstAvail?.mau_sac || "");
-                setSelectedSize(firstAvail?.kich_co || "");
+                const loadedVariants = current.variants || [];
+                const firstAvail =
+                    loadedVariants.find((v) => Number(v.stockQuantity || 0) > 0) ||
+                    loadedVariants[0];
+                setSelectedColor(firstAvail?.color || "");
+                setSelectedSize(firstAvail?.size || "");
 
-                setRelatedProducts(
-                    allProducts
-                        .filter((p) => Number(p.ma_san_pham) !== Number(current.ma_san_pham))
-                        .slice(0, 4)
-                );
+                // Sản phẩm liên quan cùng danh mục, ưu tiên điểm xếp hạng cao
+                try {
+                    const relatedPage = await searchCatalogProducts({
+                        categoryId: current.categoryId,
+                        page: 0,
+                        sizePerPage: 5,
+                        sortBy: "rankingScore,desc",
+                    });
+                    if (active) {
+                        const sameCat = (relatedPage.content || [])
+                            .filter((p) => Number(p.id) !== Number(current.id))
+                            .slice(0, 4);
+                        setRelatedProducts(sameCat);
+                    }
+                } catch {
+                    if (active) setRelatedProducts([]);
+                }
             } catch (error) {
-                console.error("Lỗi tải chi tiết sản phẩm:", error);
+                console.error("Lỗi tải chi tiết sản phẩm từ catalog_search_service:", error);
                 if (active) setNotFound(true);
             } finally {
                 if (active) setFetching(false);
@@ -224,17 +247,16 @@ function ProDuctDetail() {
         };
     }, [id]);
 
-    const variants = useMemo(() => product?.danh_sach_bien_the || [], [product]);
+    const variants = useMemo(() => product?.variants || [], [product]);
 
     const colors = useMemo(() => {
-        return [...new Set(variants.map((v) => v.mau_sac).filter(Boolean))];
+        return [...new Set(variants.map((v) => v.color).filter(Boolean))];
     }, [variants]);
 
-    const sizesForColor = useMemo(() => {
-        const filtered = selectedColor
-            ? variants.filter((v) => v.mau_sac === selectedColor)
+    const variantsForColor = useMemo(() => {
+        return selectedColor
+            ? variants.filter((v) => v.color === selectedColor)
             : variants;
-        return [...new Set(filtered.map((v) => v.kich_co).filter(Boolean))];
     }, [variants, selectedColor]);
 
     const selectedVariant = useMemo(() => {
@@ -242,27 +264,30 @@ function ProDuctDetail() {
         return (
             variants.find(
                 (v) =>
-                    (!selectedColor || v.mau_sac === selectedColor) &&
-                    (!selectedSize || String(v.kich_co) === String(selectedSize))
+                    (!selectedColor || v.color === selectedColor) &&
+                    (!selectedSize || String(v.size) === String(selectedSize))
             ) ||
-            variants.find((v) => v.mau_sac === selectedColor) ||
+            variants.find((v) => v.color === selectedColor) ||
             variants[0]
         );
     }, [variants, selectedColor, selectedSize]);
 
     const handleSelectColor = (colorVal) => {
         setSelectedColor(colorVal);
-        const matchingVariants = variants.filter((v) => v.mau_sac === colorVal);
+        const matchingVariants = variants.filter((v) => v.color === colorVal);
         const stillValid = matchingVariants.some(
-            (v) => String(v.kich_co) === String(selectedSize)
+            (v) => String(v.size) === String(selectedSize)
         );
         if (!stillValid && matchingVariants.length > 0) {
-            setSelectedSize(matchingVariants[0].kich_co || "");
+            const avail =
+                matchingVariants.find((v) => Number(v.stockQuantity || 0) > 0) ||
+                matchingVariants[0];
+            setSelectedSize(avail.size || "");
         }
         setQuantity(1);
     };
 
-    const maxStock = selectedVariant ? Number(selectedVariant.so_luong_kho || 0) : 0;
+    const maxStock = selectedVariant ? Number(selectedVariant.stockQuantity || 0) : 0;
 
     const handleIncreaseQuantity = () => {
         setQuantity((prev) => (maxStock > 0 ? Math.min(prev + 1, maxStock) : prev + 1));
@@ -272,17 +297,17 @@ function ProDuctDetail() {
         setQuantity((prev) => (prev <= 1 ? 1 : prev - 1));
     };
 
-    const effectivePrice = getEffectivePrice(product);
-    const origPrice = Number(product?.gia_goc || 0);
-    const hasDiscount = origPrice > 0 && effectivePrice < origPrice;
-    const discountPercent = hasDiscount
-        ? Math.round(((origPrice - effectivePrice) / origPrice) * 100)
-        : 0;
-
-    const displayImage =
-        selectedVariant?.hinh_anh_bien_the ||
-        product?.hinh_anh_dai_dien ||
-        FALLBACK_PRODUCT_IMAGE;
+    const effectivePrice = Number(selectedVariant?.priceOverride || product?.basePrice || 0);
+    const displayImage = product?.thumbnailUrl || FALLBACK_SHOE_IMAGE;
+    const soldCount = Number(product?.metrics?.soldCount ?? 0);
+    const displayReviewCount =
+        reviewSummary.review_count > 0
+            ? Number(reviewSummary.review_count)
+            : Number(product?.metrics?.reviewCount ?? 0);
+    const displayAvgRating =
+        reviewSummary.review_count > 0
+            ? Number(reviewSummary.avg_rating || 0)
+            : Number(product?.metrics?.avgRating ?? 0);
 
     const handleAddToCart = async () => {
         if (!product) return false;
@@ -299,13 +324,13 @@ function ProDuctDetail() {
             setLoading(true);
             const result = await quickAddToCart(
                 {
-                    ma_san_pham: product.ma_san_pham,
-                    ma_bien_the: selectedVariant.ma_bien_the,
-                    ten_san_pham: product.ten_san_pham,
-                    thuong_hieu: product.danh_muc?.ten_danh_muc || "StepStyle",
+                    ma_san_pham: Number(product.id),
+                    ma_bien_the: Number(selectedVariant.id),
+                    ten_san_pham: product.name,
+                    thuong_hieu: product.brandName || product.categoryName || "StepStyle",
                     don_gia: effectivePrice,
-                    kich_co: String(selectedVariant.kich_co || "38"),
-                    mau_sac: selectedVariant.mau_sac || "Trắng",
+                    kich_co: String(selectedVariant.size || ""),
+                    mau_sac: selectedVariant.color || "",
                     hinh_anh: displayImage,
                 },
                 quantity
@@ -352,66 +377,95 @@ function ProDuctDetail() {
                         <p className="text-xs sm:text-sm text-gray-500 break-words">
                             <Link to="/home" className="hover:underline">Trang chủ</Link> /{" "}
                             <Link to="/products" className="hover:underline">Sản phẩm</Link> /{" "}
-                            <span className="text-black font-medium">{product.ten_san_pham}</span>
+                            {product.categoryId && product.categoryName && (
+                                <>
+                                    <Link
+                                        to={`/products?categoryId=${product.categoryId}`}
+                                        className="hover:underline"
+                                    >
+                                        {product.categoryName}
+                                    </Link>{" "}
+                                    /{" "}
+                                </>
+                            )}
+                            <span className="text-black font-medium">{product.name}</span>
                         </p>
 
                         <div className="mt-4 flex flex-col lg:flex-row gap-6 bg-white p-4 sm:p-6 rounded-2xl">
                             <div className="w-full lg:w-1/2">
                                 <img
-                                    className="rounded-xl w-full h-72 sm:h-96 lg:h-[460px] object-cover"
+                                    className="rounded-xl w-full h-72 sm:h-96 lg:h-[460px] object-cover bg-gray-100"
                                     src={displayImage}
-                                    alt={product.ten_san_pham}
+                                    alt={product.name}
                                     onError={(e) => {
-                                        e.currentTarget.src = FALLBACK_PRODUCT_IMAGE;
+                                        e.currentTarget.src = FALLBACK_SHOE_IMAGE;
                                     }}
                                 />
                             </div>
 
                             <div className="w-full lg:w-1/2 lg:px-5">
-                                {/* Category */}
-                                <p className="px-3 py-1 bg-blue-100 text-blue-500 w-fit rounded-xl font-bold text-xs sm:text-sm">
-                                    {product.danh_muc?.ten_danh_muc || "StepStyle"}
-                                </p>
+                                {/* Brand & Category */}
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {product.brandName && (
+                                        <Link
+                                            to={product.brandId ? `/products?brandId=${product.brandId}` : "/products"}
+                                            className="px-3 py-1 bg-orange-50 text-orange-600 rounded-xl font-bold text-xs sm:text-sm hover:bg-orange-100 transition"
+                                        >
+                                            {product.brandName}
+                                        </Link>
+                                    )}
+                                    <Link
+                                        to={product.categoryId ? `/products?categoryId=${product.categoryId}` : "/products"}
+                                        className="px-3 py-1 bg-blue-50 text-blue-600 rounded-xl font-bold text-xs sm:text-sm hover:bg-blue-100 transition"
+                                    >
+                                        {product.categoryName || "StepStyle"}
+                                    </Link>
+                                    {selectedVariant?.sku && (
+                                        <span className="text-xs text-gray-400 font-mono">
+                                            SKU: {selectedVariant.sku}
+                                        </span>
+                                    )}
+                                </div>
 
                                 {/* Product name */}
-                                <p className="text-2xl sm:text-3xl font-bold mt-3 sm:mt-4">{product.ten_san_pham}</p>
+                                <h1 className="text-2xl sm:text-3xl font-bold mt-3 sm:mt-4 text-gray-900">
+                                    {product.name}
+                                </h1>
 
-                                {/* Rating (từ after-sales-service) */}
+                                {/* Rating & Sold count (catalog metrics + after-sales-service) */}
                                 <div className="flex flex-wrap items-center gap-2.5 mt-2">
-                                    <StarRating value={reviewSummary.avg_rating} size={18} />
+                                    <StarRating value={displayAvgRating} size={18} />
                                     <p className="text-sm text-gray-600">
-                                        {reviewSummary.review_count > 0 ? (
+                                        {displayReviewCount > 0 ? (
                                             <>
                                                 <span className="font-bold text-black">
-                                                    {Number(reviewSummary.avg_rating).toFixed(1)}
+                                                    {displayAvgRating.toFixed(1)}
                                                 </span>{" "}
-                                                ({reviewSummary.review_count} đánh giá • {variants.length} phiên bản)
+                                                ({displayReviewCount} đánh giá)
                                             </>
                                         ) : (
-                                            <>
-                                                <span className="font-semibold text-gray-500">Chưa có đánh giá</span>{" "}
-                                                ({variants.length} phiên bản)
-                                            </>
+                                            <span className="font-semibold text-gray-500">Chưa có đánh giá</span>
                                         )}
                                     </p>
+                                    <span className="text-gray-300">•</span>
+                                    <p className="text-sm text-gray-600">
+                                        Đã bán <span className="font-bold text-gray-900">{soldCount}</span>
+                                    </p>
+                                    <span className="text-gray-300">•</span>
+                                    <p className="text-sm text-gray-500">{variants.length} phiên bản</p>
                                 </div>
 
                                 {/* Price */}
                                 <div className="flex flex-wrap items-center gap-2 sm:gap-3 mt-4">
                                     <p className="text-2xl sm:text-4xl font-bold text-orange-500">
                                         {effectivePrice.toLocaleString("vi-VN")}đ
-                                        {hasDiscount && (
-                                            <span className="ml-2 sm:ml-3 text-base sm:text-xl text-gray-400 line-through">
-                                                {origPrice.toLocaleString("vi-VN")}đ
+                                    </p>
+                                    {selectedVariant?.priceOverride &&
+                                        Number(selectedVariant.priceOverride) !== Number(product.basePrice) && (
+                                            <span className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 font-semibold">
+                                                Giá gốc từ {Number(product.basePrice || 0).toLocaleString("vi-VN")}đ
                                             </span>
                                         )}
-                                    </p>
-
-                                    {hasDiscount && (
-                                        <p className="px-2 py-1 bg-orange-100 text-orange-500 w-fit rounded-xl font-bold text-xs sm:text-sm">
-                                            -{discountPercent}%
-                                        </p>
-                                    )}
                                 </div>
 
                                 {/* Color */}
@@ -433,7 +487,7 @@ function ProDuctDetail() {
                                                     onClick={() => handleSelectColor(c)}
                                                     className={
                                                         selectedColor === c
-                                                            ? "border border-orange-500 rounded-xl bg-orange-400 px-3.5 py-2 text-sm sm:text-base text-white font-bold cursor-pointer"
+                                                            ? "border border-orange-500 rounded-xl bg-orange-500 px-3.5 py-2 text-sm sm:text-base text-white font-bold cursor-pointer"
                                                             : "font-bold border border-gray-300 rounded-xl px-3.5 py-2 text-sm sm:text-base hover:border-orange-400 cursor-pointer"
                                                     }
                                                 >
@@ -453,26 +507,35 @@ function ProDuctDetail() {
                                         </span>
                                     </p>
                                     <div className="mt-2 flex flex-wrap gap-2 sm:gap-3 items-center">
-                                        {sizesForColor.length === 0 ? (
+                                        {variantsForColor.length === 0 ? (
                                             <span className="text-sm text-gray-400">Chưa có biến thể size</span>
                                         ) : (
-                                            sizesForColor.map((s) => (
-                                                <button
-                                                    key={s}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedSize(s);
-                                                        setQuantity(1);
-                                                    }}
-                                                    className={
-                                                        String(selectedSize) === String(s)
-                                                            ? "border border-orange-500 rounded-xl bg-orange-400 px-3.5 py-2 text-sm sm:text-base text-white font-bold cursor-pointer"
-                                                            : "font-bold border border-gray-300 rounded-xl px-3.5 py-2 text-sm sm:text-base hover:border-orange-400 cursor-pointer"
-                                                    }
-                                                >
-                                                    {s}
-                                                </button>
-                                            ))
+                                            variantsForColor.map((v) => {
+                                                const vStock = Number(v.stockQuantity || 0);
+                                                const isOut = vStock <= 0;
+                                                const isActive = String(selectedSize) === String(v.size);
+                                                return (
+                                                    <button
+                                                        key={v.id || `${v.color}-${v.size}`}
+                                                        type="button"
+                                                        disabled={isOut}
+                                                        onClick={() => {
+                                                            setSelectedSize(v.size);
+                                                            setQuantity(1);
+                                                        }}
+                                                        title={isOut ? "Hết hàng" : `Còn ${vStock} đôi`}
+                                                        className={
+                                                            isOut
+                                                                ? "font-bold border border-gray-200 bg-gray-100 text-gray-400 line-through rounded-xl px-3.5 py-2 text-sm sm:text-base cursor-not-allowed"
+                                                                : isActive
+                                                                ? "border border-orange-500 rounded-xl bg-orange-500 px-3.5 py-2 text-sm sm:text-base text-white font-bold cursor-pointer"
+                                                                : "font-bold border border-gray-300 rounded-xl px-3.5 py-2 text-sm sm:text-base hover:border-orange-400 cursor-pointer"
+                                                        }
+                                                    >
+                                                        {v.size}
+                                                    </button>
+                                                );
+                                            })
                                         )}
                                     </div>
 
@@ -486,7 +549,7 @@ function ProDuctDetail() {
                                             <button type="button" onClick={handleIncreaseQuantity} className="border-l w-1/4 cursor-pointer">+</button>
                                         </div>
 
-                                        <p className="text-gray-500 text-sm">
+                                        <p className={`text-sm font-medium ${maxStock > 0 ? "text-emerald-600" : "text-red-500"}`}>
                                             {selectedVariant
                                                 ? maxStock > 0
                                                     ? `Còn ${maxStock} sản phẩm`
@@ -521,7 +584,7 @@ function ProDuctDetail() {
                                 <div className="mt-6 border-t pt-4">
                                     <p className="font-bold mb-1">Mô tả sản phẩm</p>
                                     <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-line">
-                                        {product.mo_ta || "Chưa có mô tả chi tiết cho sản phẩm này."}
+                                        {product.description || "Chưa có mô tả chi tiết cho sản phẩm này."}
                                     </p>
                                 </div>
                             </div>
@@ -537,7 +600,7 @@ function ProDuctDetail() {
                                     </p>
                                 </div>
                                 <Link
-                                    to={`/rating?productId=${product.ma_san_pham}`}
+                                    to={`/rating?productId=${product.id}`}
                                     className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-orange-50 border border-orange-200 text-orange-600 hover:bg-orange-100 text-xs sm:text-sm font-bold transition w-fit"
                                 >
                                     Viết đánh giá sản phẩm →
@@ -650,7 +713,7 @@ function ProDuctDetail() {
                                         <p>{reviewsError}</p>
                                         <button
                                             type="button"
-                                            onClick={() => loadProductReviews(product.ma_san_pham, reviewStarFilter)}
+                                            onClick={() => loadProductReviews(product.id, reviewStarFilter)}
                                             className="cursor-pointer underline font-semibold text-orange-500"
                                         >
                                             Thử lại
